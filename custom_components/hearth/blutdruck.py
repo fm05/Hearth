@@ -13,7 +13,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN
-from .modul import Modul
+from .modul import TEST_KNOPF, TEST_SENSOR, Modul
 
 # Schlüssel: (Name, Text in der Garmin-Notiz, Symbol)
 UMSTAENDE = {
@@ -72,9 +72,11 @@ class Blutdruck(Modul):
         SensorEntityDescription(
             key="letzte", name="Letzte Messung", icon="mdi:clipboard-pulse-outline"
         ),
+        TEST_SENSOR,
     )
     BUTTON = (
         ButtonEntityDescription(key="speichern", name="Speichern", icon="mdi:content-save-plus"),
+        TEST_KNOPF,
     )
 
     _speichert = False
@@ -92,15 +94,29 @@ class Blutdruck(Modul):
 
     async def _erinnern(self, gruss: str) -> None:
         if self.einst["erinnerung"]:
-            await self.push(
-                "Blutdruck messen 🩺",
-                f"{gruss} Zeit für deine Blutdruckmessung.",
-                "blutdruck",
-                "time-sensitive",
-            )
+            await self._erinnerung_senden(gruss)
+
+    async def _erinnerung_senden(self, gruss: str) -> None:
+        await self.push(
+            "Blutdruck messen 🩺",
+            f"{gruss} Zeit für deine Blutdruckmessung.",
+            "blutdruck",
+            "time-sensitive",
+        )
+
+    async def testen(self) -> None:
+        """Erinnerung senden und Garmin prüfen, ohne eine Messung zu speichern."""
+        await self._erinnerung_senden("Hallo!")
+        if self.konfig.get("garmin") and not self.hass.services.has_service(
+            "garmin_connect", "add_blood_pressure"
+        ):
+            self.problem("Garmin Connect kann keine Messungen annehmen")
 
     async def druecken(self, key: str) -> None:
         """Messung speichern; Fehler erscheinen direkt in der Oberfläche."""
+        if key == "test":
+            await super().druecken(key)
+            return
         if self._speichert:  # Doppeltipp
             return
         self._speichert = True

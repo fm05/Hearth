@@ -17,7 +17,7 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.start import async_at_started
 from homeassistant.util import dt as dt_util
 
-from .modul import _LOGGER, Modul
+from .modul import _LOGGER, TEST_KNOPF, TEST_SENSOR, Modul
 
 DUNKEL = -6
 POLARLICHT_RUHE = timedelta(hours=2)
@@ -151,14 +151,16 @@ class Astro(Modul):
         SensorEntityDescription(
             key="milchstrasse", name="Milchstraßen-Zentrum", icon="mdi:creation"
         ),
+        TEST_SENSOR,
     )
+    BUTTON = (TEST_KNOPF,)
 
     _polarlicht_ruhe: datetime | None = None
     _stand: datetime | None = None
 
     async def starten(self) -> None:
         """Alle 15 Minuten rechnen, Polarlicht beobachten."""
-        self.werte = {"ampel": None, "milchstrasse": None}
+        self.werte |= {"ampel": None, "milchstrasse": None}
         self.bei_ende(async_at_started(self.hass, self._rechnen))
         self.bei_ende(
             async_track_time_change(self.hass, self._rechnen, minute=range(0, 60, 15), second=0)
@@ -189,7 +191,17 @@ class Astro(Modul):
             zeiten.append(zeit)
         return Himmel(*zeiten, mond_prozent=float(state.attributes.get("moon_phase") or 0))
 
-    async def _rechnen(self, _: datetime | HomeAssistant) -> None:
+    async def testen(self) -> None:
+        """Vorhersage neu holen und beide Meldungen senden."""
+        self._stand = None
+        await self._rechnen()
+        if self._stand:
+            await self._nacht_melden()
+        else:
+            self.problem("Keine Astro-Vorhersage")
+        await self._polarlicht_melden()
+
+    async def _rechnen(self, _: datetime | HomeAssistant | None = None) -> None:
         wetter = self.konfig["wetter"]
         if (himmel := self._himmel()) is None:
             return
@@ -220,11 +232,14 @@ class Astro(Modul):
     async def _gute_nacht(self) -> None:
         if not self.einst["meldung"] or self.werte["ampel"] != "Gut":
             return
-        if dt_util.utcnow() - self._stand > VERALTET:
+        if self._stand is None or dt_util.utcnow() - self._stand > VERALTET:
             return  # Wetterquelle ausgefallen: keine alte Vorhersage melden
+        await self._nacht_melden()
+
+    async def _nacht_melden(self) -> None:
         a = self.attribute["ampel"]
         text = (
-            f"Am besten {a['fenster']} ({a['klare_stunden']} h klar) · "
+            f"Am besten {a['fenster'] or 'gar nicht'} ({a['klare_stunden']} h klar) · "
             f"Mond {a['mond_prozent']} %\n"
             f"Milchstraßen-Zentrum: {self.werte['milchstrasse']}"
         )
