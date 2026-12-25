@@ -8,6 +8,8 @@ Eine Home-Assistant-Integration für mehr Komfort im Alltag. Du richtest sie pro
 
 Vor dem Wecker wird das Licht langsam heller, zur Weckzeit startet Musik und wird nach und nach lauter. Das passiert nur, wenn du zu Hause bist. Machst du die Lichter vorher aus, bleibt auch die Musik still. Wenn du willst, bekommst du abends eine Nachricht, falls für morgen früh kein Wecker gestellt ist.
 
+Während des Weckens zeigt das Handy an, wie lange Licht und Musik noch laufen, auf dem iPhone als Live-Aktivität. Ein Tipp darauf schaltet aus: beim Sonnenaufgang den Wecker und die Lampen, danach die Musik.
+
 Du brauchst einen Sensor mit der nächsten Weckzeit, zum Beispiel aus Garmin Connect oder der Android-App. Lichter und Lautsprecher sind optional. Für die Musik nimmt Hearth die Favoriten des Lautsprechers.
 
 ### Raumklima
@@ -25,6 +27,12 @@ Du brauchst die Integration AstroWeather, für Polarlicht zusätzlich Aurora.
 ### Blutdruck
 
 Du trägst deine Werte ein und kannst dazu vermerken, ob du zum Beispiel gerade Kaffee getrunken oder Sport gemacht hast. Morgens und abends erinnert Hearth dich auf Wunsch ans Messen. Mit der Integration Garmin Connect landen die Messungen auch in deinem Garmin-Konto.
+
+## Dashboard-Karten
+
+Hearth bringt zwei Karten mit: **Hearth Lichtwecker** und **Hearth Blutdruck**. Du findest sie in der Kartenauswahl und wählst nur die Person, eine Ressource musst du nicht eintragen. Der Verlauf der letzten 30 Tage in der Blutdruck-Karte braucht Garmin Connect.
+
+In YAML heißen sie `custom:hearth-lichtwecker` und `custom:hearth-blutdruck`. Ohne die Angabe `person:` zeigt die Karte die angemeldete Person.
 
 ## Voraussetzungen
 
