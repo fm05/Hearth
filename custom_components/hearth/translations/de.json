@@ -1,0 +1,172 @@
+{
+  "title": "Hearth",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Person hinzufügen",
+        "description": "Jede Person bekommt einen eigenen Eintrag. Module wie Lichtwecker oder Blutdruck fügst du danach beim Eintrag hinzu.",
+        "data": {
+          "person": "Person",
+          "push": "Handys für Push-Nachrichten"
+        }
+      },
+      "reconfigure": {
+        "title": "Person ändern",
+        "data": {
+          "push": "Handys für Push-Nachrichten"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Diese Person ist schon eingerichtet.",
+      "reconfigure_successful": "Gespeichert."
+    }
+  },
+  "config_subentries": {
+    "lichtwecker": {
+      "entry_type": "Lichtwecker",
+      "initiate_flow": {
+        "user": "Lichtwecker hinzufügen",
+        "reconfigure": "Lichtwecker ändern"
+      },
+      "step": {
+        "user": {
+          "title": "Lichtwecker",
+          "description": "Vorlauf, Helligkeit, Musik und Lautstärke stellst du danach am Gerät ein.",
+          "data": {
+            "wecker": "Wecker",
+            "aufgang": "Lichter für den Sonnenaufgang",
+            "glimmen": "Lichter für oranges Glimmen",
+            "weckzeit_lichter": "Lichter, die zur Weckzeit angehen",
+            "player": "Lautsprecher für Musik",
+            "warntage": "Abende, an denen bei fehlendem Wecker gewarnt wird",
+            "link": "Link beim Antippen der Nachricht"
+          },
+          "data_description": {
+            "wecker": "Sensor mit der nächsten Weckzeit, z. B. von Garmin Connect oder der Android-App.",
+            "aufgang": "Werden bis zur Weckzeit langsam heller. Schaltest du alle aus, bricht der Wecker ab.",
+            "glimmen": "Leuchten bis zur Weckzeit leicht orange und gehen dann aus.",
+            "player": "Die Favoriten des Lautsprechers stehen danach als Musikquelle zur Auswahl.",
+            "link": "Zum Beispiel /mein-dashboard/ansicht#popup. Leer lassen für die App-Startseite."
+          }
+        }
+      },
+      "abort": {
+        "schon_vorhanden": "Lichtwecker ist für diese Person schon eingerichtet."
+      }
+    },
+    "raumklima": {
+      "entry_type": "Raumklima",
+      "initiate_flow": {
+        "user": "Raumklima hinzufügen",
+        "reconfigure": "Raumklima ändern"
+      },
+      "step": {
+        "user": {
+          "title": "Raumklima",
+          "description": "Ansage, Lichtsignal und Feinstaub-Meldung schaltest du danach am Gerät ein.",
+          "data": {
+            "raum": "Raum",
+            "co2": "CO₂-Sensor",
+            "co2_empfohlen": "Lüften empfohlen ab",
+            "co2_an": "Lüften nötig ab",
+            "co2_aus": "Gelüftet unter",
+            "pm25": "Feinstaub-Sensor (PM2,5)",
+            "pm25_an": "Feinstaub hoch ab",
+            "pm25_aus": "Feinstaub wieder normal unter",
+            "sprecher": "Gerät für die Sprachausgabe",
+            "player": "Lautsprecher zum Leiserstellen",
+            "ansage_lautstaerke": "Lautstärke der Ansage",
+            "nicht_stoeren": "Keine automatische Ansage, solange diese Geräte laufen",
+            "licht": "Licht für das Signal",
+            "von": "Ansagen ab",
+            "bis": "Ansagen bis",
+            "link": "Link beim Antippen der Nachricht"
+          },
+          "data_description": {
+            "raum": "Wird auch in der Ansage genannt.",
+            "co2_empfohlen": "Wird einmal angesagt.",
+            "co2_an": "Wird alle 45 Minuten wiederholt, bis gelüftet ist.",
+            "sprecher": "Benachrichtigungs-Entität, die Text vorliest, z. B. von Alexa.",
+            "player": "Seine Lautstärke wird für die Ansage gesetzt und danach wiederhergestellt.",
+            "licht": "Pulsiert rot, wenn Lüften nötig ist.",
+            "link": "Zum Beispiel /mein-dashboard/ansicht#popup. Leer lassen für die App-Startseite."
+          }
+        }
+      },
+      "abort": {
+        "schon_vorhanden": "Raumklima ist für diese Person schon eingerichtet."
+      },
+      "error": {
+        "co2_reihenfolge": "Die CO₂-Werte müssen aufsteigend sein: gelüftet, empfohlen, nötig.",
+        "pm25_reihenfolge": "„Wieder normal“ muss unter „hoch“ liegen."
+      }
+    },
+    "astro": {
+      "entry_type": "Astro",
+      "initiate_flow": {
+        "user": "Astro hinzufügen",
+        "reconfigure": "Astro ändern"
+      },
+      "step": {
+        "user": {
+          "title": "Astro",
+          "description": "Bewertet die kommende Nacht mit deinen eigenen Grenzwerten.",
+          "data": {
+            "wetter": "AstroWeather-Vorhersage",
+            "max_wolken": "Höchstens Wolken",
+            "max_wind": "Höchstens Wind",
+            "max_mond": "Mond stört ab",
+            "aurora": "Polarlicht-Meldung (Aurora)",
+            "aurora_prozent": "Polarlicht-Wahrscheinlichkeit (Aurora)",
+            "link": "Link beim Antippen der Nachricht"
+          },
+          "data_description": {
+            "max_mond": "Darunter zählt eine Stunde auch bei Mondschein.",
+            "link": "Zum Beispiel /mein-dashboard/ansicht#popup. Leer lassen für die App-Startseite."
+          }
+        }
+      },
+      "abort": {
+        "schon_vorhanden": "Astro ist für diese Person schon eingerichtet."
+      }
+    },
+    "blutdruck": {
+      "entry_type": "Blutdruck",
+      "initiate_flow": {
+        "user": "Blutdruck hinzufügen",
+        "reconfigure": "Blutdruck ändern"
+      },
+      "step": {
+        "user": {
+          "title": "Blutdruck",
+          "description": "Ohne Garmin-Konto bleiben die Messungen in Home Assistant.",
+          "data": {
+            "garmin": "Garmin-Konto",
+            "link": "Link beim Antippen der Nachricht"
+          },
+          "data_description": {
+            "garmin": "Eine beliebige Garmin-Entität des Kontos, das die Messungen bekommen soll.",
+            "link": "Zum Beispiel /mein-dashboard/ansicht#popup. Leer lassen für die App-Startseite."
+          }
+        }
+      },
+      "abort": {
+        "schon_vorhanden": "Blutdruck ist für diese Person schon eingerichtet."
+      }
+    }
+  },
+  "selector": {
+    "wochentage": {
+      "options": {
+        "mon": "Montag",
+        "tue": "Dienstag",
+        "wed": "Mittwoch",
+        "thu": "Donnerstag",
+        "fri": "Freitag",
+        "sat": "Samstag",
+        "sun": "Sonntag"
+      }
+    }
+  }
+}
