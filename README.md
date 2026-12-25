@@ -21,6 +21,10 @@ Einen Raum nur bei einer Person anlegen, sonst wird doppelt angesagt.
 
 Nach der Einrichtung sind alle Schalter aus, es passiert also nichts, bis du sie einschaltest.
 
+## Testen
+
+Jedes Modul hat einen Knopf **Testlauf**. Er führt sofort alles aus, auch wenn die Schalter aus sind: Ansage, Lichtsignal und Nachrichten. Nur der Lichtwecker testet Licht und Musik so, wie sie eingeschaltet sind. Test-Nachrichten beginnen mit „Test:“. Der Sensor **Testergebnis** zeigt danach „In Ordnung“ oder was nicht geklappt hat. Beim Blutdruck wird keine Messung gespeichert.
+
 Alle Werte werden nur in deinem Home Assistant gespeichert. In diesem Repository liegt nur Code.
 
 ## Entwickeln

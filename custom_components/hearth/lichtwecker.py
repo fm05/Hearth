@@ -22,7 +22,7 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
-from .modul import Modul, warten
+from .modul import TEST_KNOPF, TEST_SENSOR, Modul, warten
 
 WOCHENTAGE = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 STUFEN = 12
@@ -93,6 +93,7 @@ class Lichtwecker(Modul):
             key="start", name="Start", icon="mdi:weather-sunset-up",
             device_class=SensorDeviceClass.TIMESTAMP,
         ),
+        TEST_SENSOR,
     )
     BINARY_SENSOR = (
         BinarySensorEntityDescription(
@@ -100,7 +101,7 @@ class Lichtwecker(Modul):
         ),
     )
     BUTTON = (
-        ButtonEntityDescription(key="test", name="Testlauf", icon="mdi:play"),
+        TEST_KNOPF,
         ButtonEntityDescription(key="stopp", name="Stopp", icon="mdi:stop"),
     )
 
@@ -110,7 +111,7 @@ class Lichtwecker(Modul):
     async def starten(self) -> None:
         """Wecker beobachten und Start planen."""
         self._timer: list = []
-        self.werte = {"weckzeit": None, "start": None, "laeuft": False}
+        self.werte |= {"weckzeit": None, "start": None, "laeuft": False}
         self.bei_ende(self._timer_loeschen)
         self.bei_ende(
             async_track_state_change_event(self.hass, self.konfig["wecker"], self._planen)
@@ -176,7 +177,7 @@ class Lichtwecker(Modul):
     def _ablauf_starten(self, test: bool) -> None:
         if alt := self._lauf:
             alt.cancel()
-        lauf = self._lauf = self.aufgabe(self._ablauf(test, alt), "Lichtwecker")
+        lauf = self._lauf = self.aufgabe(self._laufen(test, alt), "Lichtwecker")
         self.werte["laeuft"] = True
         self.melden()
 
@@ -189,9 +190,19 @@ class Lichtwecker(Modul):
 
         lauf.add_done_callback(_fertig)
 
-    async def _ablauf(self, test: bool, alt: asyncio.Task[None] | None) -> None:
+    async def _laufen(self, test: bool, alt: asyncio.Task[None] | None) -> None:
         if alt:  # erst aufräumen lassen, sonst merkt sich dieser Lauf Lautstärke 0
             await asyncio.wait([alt])
+        await (self.testlauf() if test else self._ablauf(test=False))
+
+    async def testen(self) -> None:
+        """Warnung senden, dann Licht und Musik im Zeitraffer."""
+        await self._kein_wecker()
+        if not (self.einst["licht"] or self.einst["musik"]):
+            self.problem("Licht und Musik sind ausgeschaltet")
+        await self._ablauf(test=True)
+
+    async def _ablauf(self, test: bool) -> None:
         uhr = self.hass.loop.time
         dauer = 60 if test else self.einst["vorlauf"] * 60
         ende = uhr() + dauer
@@ -217,6 +228,7 @@ class Lichtwecker(Modul):
         await warten(ende - uhr())
         if self.einst["licht"]:
             if aufgang and all(self.ist(licht, STATE_OFF) for licht in aufgang):
+                self.problem("Lichter sind aus")
                 return  # schon wach: Lichter wurden von Hand ausgeschaltet
             if dazu := self.konfig.get("weckzeit_lichter"):
                 await self.dienst("light", "turn_on", dazu)
@@ -256,6 +268,7 @@ class Lichtwecker(Modul):
         if not quelle or not await self.dienst(
             "media_player", "select_source", player, source=quelle
         ):
+            self.problem("Musikquelle lässt sich nicht starten")
             await self._lautstaerke(vorher)
             return
         await warten(2)
@@ -266,6 +279,7 @@ class Lichtwecker(Modul):
         for i in range(1, STUFEN + 1):
             await warten(schritt)
             if not self.ist(player, STATE_PLAYING):
+                self.problem("Musik spielt nicht")
                 return
             await self._lautstaerke(start + (ziel - start) * i / STUFEN)
 
@@ -316,8 +330,11 @@ class Lichtwecker(Modul):
         bis = von + timedelta(hours=12)
         alle = [state.state, *(state.attributes.get("next_alarms") or [])]
         if not any((z := _zeitpunkt(w)) and von <= z < bis for w in alle):
-            await self.push(
-                "Kein Wecker für morgen ⏰",
-                "Für morgen früh ist kein Wecker gestellt.",
-                "kein_wecker",
-            )
+            await self._kein_wecker()
+
+    async def _kein_wecker(self) -> None:
+        await self.push(
+            "Kein Wecker für morgen ⏰",
+            "Für morgen früh ist kein Wecker gestellt.",
+            "kein_wecker",
+        )

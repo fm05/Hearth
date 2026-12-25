@@ -17,7 +17,7 @@ from homeassistant.helpers.state import async_reproduce_state
 from homeassistant.util import dt as dt_util
 from homeassistant.util.hass_dict import HassKey
 
-from .modul import Modul, warten
+from .modul import TEST_KNOPF, TEST_SENSOR, Modul, warten
 
 ROT = [255, 95, 75]
 WIEDERHOLUNG = 45 * 60
@@ -65,11 +65,13 @@ class Raumklima(Modul):
             device_class=SensorDeviceClass.ENUM,
             options=["Gut", "Lüften empfohlen", "Lüften nötig"],
         ),
+        TEST_SENSOR,
     )
     BUTTON = (
         ButtonEntityDescription(
             key="ansagen", name="Luft ansagen", icon="mdi:bullhorn-outline"
         ),
+        TEST_KNOPF,
     )
 
     _erinnerung: asyncio.Task[None] | None = None
@@ -81,7 +83,7 @@ class Raumklima(Modul):
     async def starten(self) -> None:
         """Sensoren beobachten."""
         self._gelueftet = asyncio.Event()
-        self.werte = {"lueften": None, "staub": None, "lueftung": None}
+        self.werte |= {"lueften": None, "staub": None, "lueftung": None}
         sensoren = [s for k in ("co2", "pm25") if (s := self.konfig.get(k))]
         self.bei_ende(async_track_state_change_event(self.hass, sensoren, self._messen))
         if licht := self.konfig.get("licht"):
@@ -169,9 +171,18 @@ class Raumklima(Modul):
 
     async def druecken(self, key: str) -> None:
         """Auf Wunsch ansagen, auch wenn automatische Ansagen aus sind."""
+        if key == "test":
+            await super().druecken(key)
+            return
         if not self.konfig.get("sprecher"):
             raise HomeAssistantError("Für diesen Raum ist kein Sprachausgabegerät eingestellt.")
         self.aufgabe(self._ansagen(self._luft_text(), auf_wunsch=True), "Luft ansagen")
+
+    async def testen(self) -> None:
+        """Ansage, Lichtsignal und Feinstaub-Meldung einmal ausführen."""
+        await self._ansagen(self._luft_text(), auf_wunsch=True)
+        await self._signal(test=True)
+        await self._staub_push()
 
     async def _erinnern(self) -> None:
         while self.werte["lueften"]:
@@ -194,6 +205,18 @@ class Raumklima(Modul):
         ):
             return
         self._staub_ruhe = jetzt + STAUB_RUHE
+        await self._staub_push()
+        if self._ansprechbar:
+            wert = f"{self._zahl('pm25') or 0:.0f}"
+            self.aufgabe(
+                self._ansagen(
+                    f"Achtung, viel Feinstaub in {self.subentry.title}. Der PM 2,5 Wert liegt bei {wert} "
+                    "Mikrogramm. Bitte lüften, außer draußen ist die Luft gerade schlechter."
+                ),
+                "Feinstaub-Ansage",
+            )
+
+    async def _staub_push(self) -> None:
         wert = f"{self._zahl('pm25') or 0:.0f}"
         await self.push(
             f"🟠 Feinstaub: {self.subentry.title}",
@@ -203,14 +226,6 @@ class Raumklima(Modul):
             "feinstaub",
             "time-sensitive",
         )
-        if self._ansprechbar:
-            self.aufgabe(
-                self._ansagen(
-                    f"Achtung, viel Feinstaub in {self.subentry.title}. Der PM 2,5 Wert liegt bei {wert} "
-                    "Mikrogramm. Bitte lüften, außer draußen ist die Luft gerade schlechter."
-                ),
-                "Feinstaub-Ansage",
-            )
 
     async def _ansagen(self, text: str, auf_wunsch: bool = False) -> None:
         sprecher = self.konfig.get("sprecher")
@@ -242,10 +257,10 @@ class Raumklima(Modul):
                         volume_level=0.05 if vorher is None else vorher,
                     )
 
-    async def _signal(self) -> None:
+    async def _signal(self, test: bool = False) -> None:
         licht = self.konfig.get("licht")
         vorher = self.hass.states.get(licht) if licht else None
-        if not self.einst["lichtsignal"] or vorher is None:
+        if vorher is None or self._signal_laeuft or not (test or self.einst["lichtsignal"]):
             return
         war_an = vorher.state == STATE_ON and not self.einst["rotlicht"]
         self._signal_laeuft = True
@@ -260,7 +275,7 @@ class Raumklima(Modul):
                 await warten(0.7)
             if war_an:
                 await async_reproduce_state(self.hass, vorher)
-            elif self.werte["lueften"]:
+            elif self.werte["lueften"] and (not test or self.einst["rotlicht"]):
                 await self.dienst(
                     "light", "turn_on", licht, brightness_pct=30, rgb_color=ROT, transition=1
                 )

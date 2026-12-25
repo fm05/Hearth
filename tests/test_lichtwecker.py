@@ -160,7 +160,7 @@ async def test_warnung_nur_an_gewaehlten_tagen(hass, freezer, dienste, einrichte
 async def test_einstellungen_ueberleben_neustart(hass, dienste, einrichten):
     modul = await einrichten("lichtwecker", KONFIG)
     ids = {s.entity_id for s in hass.states.async_all() if "lichtwecker" in s.entity_id}
-    assert len(ids) == 14
+    assert len(ids) == 15
     await hass.services.async_call(
         "number", "set_value",
         {"entity_id": "number.test_lichtwecker_vorlauf", "value": 25}, blocking=True,
