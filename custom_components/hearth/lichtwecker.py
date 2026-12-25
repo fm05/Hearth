@@ -2,19 +2,30 @@
 
 import asyncio
 from datetime import datetime, timedelta
+import secrets
 from typing import Any
+
+from aiohttp import web
+from yarl import URL
 
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
     BinarySensorEntityDescription,
 )
 from homeassistant.components.button import ButtonEntityDescription
+from homeassistant.components.http import KEY_HASS, HomeAssistantView
 from homeassistant.components.number import NumberEntityDescription
 from homeassistant.components.select import SelectEntityDescription
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntityDescription
 from homeassistant.components.switch import SwitchEntityDescription
 from homeassistant.components.time import TimeEntityDescription
-from homeassistant.const import STATE_OFF, STATE_PLAYING, STATE_UNAVAILABLE
+from homeassistant.const import (
+    STATE_IDLE,
+    STATE_OFF,
+    STATE_PAUSED,
+    STATE_PLAYING,
+    STATE_UNAVAILABLE,
+)
 from homeassistant.core import callback
 from homeassistant.helpers.event import (
     async_track_point_in_time,
@@ -22,10 +33,12 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
+from .const import DOMAIN
 from .modul import TEST_KNOPF, TEST_SENSOR, Modul, warten
 
 WOCHENTAGE = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 STUFEN = 12
+BEENDET = (STATE_PAUSED, STATE_IDLE, STATE_OFF)
 
 
 def _zeitpunkt(wert: Any) -> datetime | None:
@@ -33,6 +46,31 @@ def _zeitpunkt(wert: Any) -> datetime | None:
     if isinstance(wert, str):
         wert = dt_util.parse_datetime(wert)
     return dt_util.as_local(wert) if isinstance(wert, datetime) else None
+
+
+class StoppAnsicht(HomeAssistantView):
+    """Ziel beim Antippen der Live-Aktivität: ausschalten und zum Dashboard.
+
+    Die App kann beim Antippen nur eine Seite öffnen, daher ein Link statt einer Aktion.
+    Der Schlüssel gilt nur für einen Ablauf und ersetzt die Anmeldung.
+    """
+
+    url = "/hearth/stopp/{schluessel}"
+    name = "hearth:stopp"
+    requires_auth = False
+
+    async def get(self, request: web.Request, schluessel: str) -> web.Response:
+        """Passenden Lichtwecker ausschalten."""
+        ziel = "/"
+        for entry in request.app[KEY_HASS].config_entries.async_loaded_entries(DOMAIN):
+            for modul in entry.runtime_data:
+                if isinstance(modul, Lichtwecker) and modul.schluessel == schluessel:
+                    await modul.druecken("stopp")
+                    ziel = modul.konfig.get("link") or ziel
+        # external_auth der App muss mit, sonst fragt das Dashboard nach der Anmeldung
+        raise web.HTTPFound(
+            URL(ziel).update_query(request.query), headers={"Cache-Control": "no-store"}
+        )
 
 
 class Lichtwecker(Modul):
@@ -107,6 +145,8 @@ class Lichtwecker(Modul):
 
     _lauf: asyncio.Task[None] | None = None
     _erledigt: datetime | None = None
+    _sonnenaufgang = False
+    schluessel: str | None = None
 
     async def starten(self) -> None:
         """Wecker beobachten und Start planen."""
@@ -172,6 +212,11 @@ class Lichtwecker(Modul):
             self._ablauf_starten(test=True)
         elif self._lauf:
             self._lauf.cancel()
+            if self._sonnenaufgang:  # sonst dimmen die Lampen weiter hoch
+                await self.dienst(
+                    "light", "turn_off",
+                    [*self.konfig.get("aufgang", []), *self.konfig.get("glimmen", [])],
+                )
 
     @callback
     def _ablauf_starten(self, test: bool) -> None:
@@ -203,12 +248,41 @@ class Lichtwecker(Modul):
         await self._ablauf(test=True)
 
     async def _ablauf(self, test: bool) -> None:
+        self.schluessel = secrets.token_urlsafe(16)
+        try:
+            await self._wecken(test)
+        finally:
+            self._sonnenaufgang = False
+            self.schluessel = None
+            await self.push("", "clear_notification", "ablauf")
+
+    async def _live(self, text: str, kurz: str, icon: str, rest: float | None) -> None:
+        """Live-Aktivität starten oder ändern; Handys ohne sie zeigen eine Nachricht."""
+        stopp = f"/hearth/stopp/{self.schluessel}"
+        daten: dict[str, Any] = {
+            "live_update": True,
+            "critical_text": kurz,
+            "notification_icon": icon,
+            "notification_icon_color": "#FF9800",
+            "color": "#FF9800",
+            "url": stopp,
+            "clickAction": stopp,
+            "push": {"interruption-level": "active", "sound": "none"},
+        }
+        if rest is not None:
+            daten |= {"chronometer": True, "when": int(dt_util.utcnow().timestamp() + rest)}
+        await self.push(
+            "Lichtwecker", f"{text} Antippen zum Ausschalten.", "ablauf", **daten
+        )
+
+    async def _wecken(self, test: bool) -> None:
         uhr = self.hass.loop.time
         dauer = 60 if test else self.einst["vorlauf"] * 60
         ende = uhr() + dauer
         aufgang = self.konfig.get("aufgang", [])
         glimmen = self.konfig.get("glimmen", [])
         if self.einst["licht"]:
+            self._sonnenaufgang = True
             if aufgang:
                 await self.dienst(
                     "light", "turn_on", aufgang, brightness_pct=1, color_temp_kelvin=2200
@@ -225,7 +299,13 @@ class Lichtwecker(Modul):
                     color_temp_kelvin=3000,
                     transition=dauer - 30,
                 )
+        um = dt_util.now() + timedelta(seconds=ende - uhr())
+        await self._live(
+            f"Weckt um {um:%H:%M}.", "Licht" if self.einst["licht"] else "Wecker",
+            "mdi:weather-sunset-up", ende - uhr(),
+        )
         await warten(ende - uhr())
+        self._sonnenaufgang = False
         if self.einst["licht"]:
             if aufgang and all(self.ist(licht, STATE_OFF) for licht in aufgang):
                 self.problem("Lichter sind aus")
@@ -276,6 +356,13 @@ class Lichtwecker(Modul):
         await self.dienst("media_player", "media_next_track", player)
         await warten(2)
         await self._lautstaerke(start)
+        minuten = self.einst["musik_dauer"]
+        rest = STUFEN * schritt + 36 if test else minuten * 60 + 30
+        bis = dt_util.now() + timedelta(seconds=rest)
+        await self._live(
+            f"Musik läuft bis {bis:%H:%M}." if minuten else "Musik läuft.",
+            "Musik", "mdi:music", rest if minuten else None,
+        )
         for i in range(1, STUFEN + 1):
             await warten(schritt)
             if not self.ist(player, STATE_PLAYING):
@@ -283,9 +370,15 @@ class Lichtwecker(Modul):
                 return
             await self._lautstaerke(start + (ziel - start) * i / STUFEN)
 
-        if not (minuten := self.einst["musik_dauer"]):
+        if test:
+            offen = 30
+        else:  # endlos: 8 Stunden, länger lebt eine Live-Aktivität nicht
+            offen = (minuten or 8 * 60) * 60 - STUFEN * schritt
+        while offen > 0 and not self.ist(player, *BEENDET):
+            await warten(min(offen, 30))
+            offen -= 30
+        if not minuten:
             return
-        await warten(30 if test else minuten * 60 - STUFEN * schritt)
         if not self.ist(player, STATE_PLAYING):
             return
         laut = self._pegel(0.1)

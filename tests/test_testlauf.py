@@ -63,7 +63,7 @@ async def test_blutdruck_speichert_nichts(hass, dienste, einrichten, push):
 async def test_lichtwecker(hass, dienste, einrichten, push):
     modul = await einrichten("lichtwecker", WECKER, licht=True, musik=True)
     assert await _testen(hass, modul) == "In Ordnung"
-    assert dienste["media_player.media_pause"] and len(push) == 1
+    assert dienste["media_player.media_pause"] and len(push) == 4
     hass.states.async_set("media_player.box", "idle", {"source_list": ["Eins"]})
     assert await _testen(hass, modul) == "Musik spielt nicht"
 

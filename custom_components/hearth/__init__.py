@@ -3,14 +3,19 @@
 from typing import Any
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.storage import Store
+from homeassistant.helpers.typing import ConfigType
 
 from .astro import Astro
 from .blutdruck import Blutdruck
 from .const import DOMAIN, PLATFORMS
-from .lichtwecker import Lichtwecker
+from .karten import karten_anmelden
+from .lichtwecker import Lichtwecker, StoppAnsicht
 from .modul import HearthEntry, Modul
 from .raumklima import Raumklima
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 MODULE: dict[str, type[Modul]] = {
     "lichtwecker": Lichtwecker,
@@ -22,6 +27,13 @@ MODULE: dict[str, type[Modul]] = {
 
 def _store(hass: HomeAssistant, entry: HearthEntry) -> Store[dict[str, dict[str, Any]]]:
     return Store(hass, 1, f"{DOMAIN}.{entry.entry_id}", private=True)
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Karten und die Adresse zum Ausschalten des Lichtweckers anmelden."""
+    hass.http.register_view(StoppAnsicht())
+    await karten_anmelden(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: HearthEntry) -> bool:
