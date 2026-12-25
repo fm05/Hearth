@@ -1,0 +1,22 @@
+{
+  "domain": "hearth",
+  "name": "Hearth",
+  "after_dependencies": [
+    "garmin_connect",
+    "logbook",
+    "mobile_app",
+    "person",
+    "sun",
+    "weather"
+  ],
+  "codeowners": [
+    "@fm05"
+  ],
+  "config_flow": true,
+  "documentation": "https://github.com/fm05/hearth",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/fm05/hearth/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}
