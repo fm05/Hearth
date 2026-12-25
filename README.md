@@ -1,35 +1,45 @@
 # Hearth
 
-Eine Home-Assistant-Integration für mehr Komfort im Alltag.
+Eine Home-Assistant-Integration für mehr Komfort im Alltag. Du richtest sie pro Person ein und nimmst nur die Module, die du brauchst.
 
-Jede Person ist ein eigener Eintrag mit eigenen Modulen, Handys und Grenzwerten:
+## Module
 
-| Modul | Was es macht |
-|---|---|
-| Lichtwecker | Sonnenaufgang vor dem Wecker, Musik zur Weckzeit, Warnung bei fehlendem Wecker |
-| Raumklima | Sagt an, ob gelüftet werden soll, Lichtsignal, Feinstaub-Warnung |
-| Astro | Ampel für die Nacht, Milchstraßen-Zentrum, Polarlicht-Meldung (braucht AstroWeather, optional Aurora) |
-| Blutdruck | Eingabe mit Umständen, Übertragung an Garmin Connect, Erinnerungen |
+### Lichtwecker
 
-## Installieren
+Vor dem Wecker wird das Licht langsam heller, zur Weckzeit startet Musik und wird nach und nach lauter. Das passiert nur, wenn du zu Hause bist. Machst du die Lichter vorher aus, bleibt auch die Musik still. Wenn du willst, bekommst du abends eine Nachricht, falls für morgen früh kein Wecker gestellt ist.
 
-1. Im Marketplace (früher HACS) dieses Repository als benutzerdefiniertes Repository der Kategorie „Integration“ hinzufügen, herunterladen und Home Assistant neu starten.
-2. **Einstellungen → Geräte & Dienste → Integration hinzufügen → Hearth** und die Person wählen.
-3. Beim Eintrag die gewünschten Module hinzufügen.
+Du brauchst einen Sensor mit der nächsten Weckzeit, zum Beispiel aus Garmin Connect oder der Android-App. Lichter und Lautsprecher sind optional. Für die Musik nimmt Hearth die Favoriten des Lautsprechers.
 
-Einen Raum nur bei einer Person anlegen, sonst wird doppelt angesagt.
+### Raumklima
 
-Nach der Einrichtung sind alle Schalter aus, es passiert also nichts, bis du sie einschaltest.
+Sagt Bescheid, wenn ein Raum gelüftet werden sollte: per Sprachansage und auf Wunsch mit rotem Lichtsignal. Mit einem Feinstaubsensor bekommst du auch bei hohen PM2,5-Werten eine Nachricht.
 
-## Testen
+Du brauchst einen CO₂-Sensor. Für die Ansage brauchst du außerdem ein Gerät, das Text vorlesen kann, etwa einen Echo. Lege jeden Raum nur bei einer Person an, sonst wird doppelt angesagt.
 
-Jedes Modul hat einen Knopf **Testlauf**. Er führt sofort alles aus, auch wenn die Schalter aus sind: Ansage, Lichtsignal und Nachrichten. Nur der Lichtwecker testet Licht und Musik so, wie sie eingeschaltet sind. Test-Nachrichten beginnen mit „Test:“. Der Sensor **Testergebnis** zeigt danach „In Ordnung“ oder was nicht geklappt hat. Beim Blutdruck wird keine Messung gespeichert.
+### Astro
 
-Alle Werte werden nur in deinem Home Assistant gespeichert. In diesem Repository liegt nur Code.
+Zeigt als Ampel, ob sich die kommende Nacht zum Sterneschauen oder Fotografieren lohnt, und wann das Zentrum der Milchstraße zu sehen ist. Bei guten Bedingungen oder möglichem Polarlicht kannst du dich benachrichtigen lassen. Wie viel Wolken, Wind und Mond noch in Ordnung sind, legst du selbst fest.
 
-## Entwickeln
+Du brauchst die Integration AstroWeather, für Polarlicht zusätzlich Aurora.
 
-```
-pip install pytest-homeassistant-custom-component
-pytest
-```
+### Blutdruck
+
+Du trägst deine Werte ein und kannst dazu vermerken, ob du zum Beispiel gerade Kaffee getrunken oder Sport gemacht hast. Morgens und abends erinnert Hearth dich auf Wunsch ans Messen. Mit der Integration Garmin Connect landen die Messungen auch in deinem Garmin-Konto.
+
+## Voraussetzungen
+
+- Home Assistant 2026.11 oder neuer
+- Für Push-Nachrichten die Home-Assistant-App auf dem Handy
+
+## Installation
+
+1. Im Marketplace (früher HACS) dieses Repository als benutzerdefiniertes Repository der Kategorie „Integration“ hinzufügen und herunterladen.
+2. Home Assistant neu starten.
+3. Unter **Einstellungen → Geräte & Dienste → Integration hinzufügen** nach Hearth suchen und eine Person wählen.
+4. Beim neuen Eintrag die gewünschten Module hinzufügen.
+
+Am Anfang sind alle Schalter aus. Es passiert also nichts, bis du etwas einschaltest.
+
+## Ausprobieren
+
+Jedes Modul hat einen Knopf **Testlauf**, der alles einmal sofort ausführt, mit Ansagen, Lichtsignal und Nachrichten. Beim Lichtwecker werden Licht und Musik nur getestet, wenn die Schalter dafür an sind. Im Sensor **Testergebnis** steht danach, ob alles geklappt hat.
