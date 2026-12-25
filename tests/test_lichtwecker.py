@@ -2,6 +2,7 @@
 
 import asyncio
 from datetime import timedelta
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -80,7 +81,56 @@ async def test_ganzer_ablauf(hass, freezer, dienste, pausen, einrichten):
     assert modul.werte["laeuft"] is False
     # Zeitplan: 10 Min. Licht, dann 30 Min. Musik ab Weckzeit
     assert sum(pausen[:2]) == pytest.approx(600, abs=3)
-    assert sum(pausen[4:17]) == 30 * 60
+    assert sum(pausen[4:4 + 12 + 54]) == 30 * 60
+
+
+async def test_live_aktivitaet(hass, freezer, dienste, pausen, einrichten, push):
+    """Restzeit für Licht und Musik auf derselben Aktivität, am Ende verschwindet sie."""
+    modul = await einrichten("lichtwecker", KONFIG, licht=True, musik=True)
+    zeit = _wecker(hass, 11)
+    await _vor(hass, freezer, minutes=1, seconds=1)
+    licht, musik, ende = (c.data for c in push)
+    assert licht["message"] == "Weckt um 21:40. Antippen zum Ausschalten."
+    assert licht["data"]["when"] == pytest.approx(zeit.timestamp(), abs=3)
+    assert licht["data"]["live_update"] and licht["data"]["push"]["sound"] == "none"
+    assert musik["data"]["when"] == pytest.approx(dt_util.utcnow().timestamp() + 1830, abs=3)
+    assert ende["message"] == "clear_notification"
+    assert len({d["data"]["tag"] for d in (licht, musik, ende)}) == 1
+    assert modul.schluessel is None
+
+
+@pytest.mark.parametrize("phase", ["licht", "musik"])
+async def test_antippen_schaltet_aus(
+    hass, dienste, einrichten, push, hass_client_no_auth, phase
+):
+    """Beim Licht gehen die Lampen aus; bei der Musik bleiben sie an."""
+    with patch("custom_components.hearth.lichtwecker.warten", AsyncMock()) as pause:
+        halt = asyncio.Event()
+
+        async def _warten(sekunden):
+            if (sekunden > 500) if phase == "licht" else push[1:]:
+                await halt.wait()
+
+        pause.side_effect = _warten
+        modul = await einrichten("lichtwecker", KONFIG, licht=True, musik=True)
+        modul._ablauf_starten(test=False)
+        while len(push) < (1 if phase == "licht" else 2):
+            await asyncio.sleep(0)
+        client = await hass_client_no_auth()
+        falsch = await client.get("/hearth/stopp/falsch", allow_redirects=False)
+        assert falsch.headers["Location"] == "/" and modul.werte["laeuft"]
+        url = push[-1].data["data"]["url"]
+        antwort = await client.get(f"{url}?external_auth=1", allow_redirects=False)
+        await hass.async_block_till_done()
+    assert antwort.status == 302
+    assert antwort.headers["Location"] == "/x?external_auth=1#y"
+    assert modul.werte["laeuft"] is False
+    assert push[-1].data["message"] == "clear_notification"
+    aus = [c.data["entity_id"] for c in dienste["light.turn_off"]]
+    if phase == "licht":
+        assert aus == [["light.a", "light.b", "light.g"]]
+    else:
+        assert aus == [["light.g"]] and dienste["media_player.media_pause"]
 
 
 async def test_nur_zuhause_und_nur_einmal(hass, freezer, dienste, pausen, einrichten):

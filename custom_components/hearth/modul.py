@@ -193,7 +193,7 @@ class Modul:
         return True
 
     async def push(
-        self, titel: str, text: str, tag: str, stufe: str = "active"
+        self, titel: str, text: str, tag: str, stufe: str = "active", **mehr: Any
     ) -> None:
         """Push-Nachricht an alle Handys der Person."""
         daten: dict[str, Any] = {
@@ -202,6 +202,7 @@ class Modul:
         }
         if link := self.konfig.get("link"):
             daten |= {"url": link, "clickAction": link}
+        daten |= mehr
         if self.im_test:
             titel = f"Test: {titel}"
         if not self.entry.data.get("push"):
