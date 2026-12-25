@@ -17,8 +17,6 @@ Jede Person ist ein eigener Eintrag mit eigenen Modulen, Handys und Grenzwerten:
 2. **Einstellungen → Geräte & Dienste → Integration hinzufügen → Hearth** und die Person wählen.
 3. Beim Eintrag die gewünschten Module hinzufügen.
 
-Beim Wecken zeigt das Handy die Restzeit von Licht und Musik an, auf dem iPhone als Live-Aktivität. Antippen öffnet Home Assistant und schaltet aus: beim Sonnenaufgang Wecker und Lampen, danach nur die Musik.
-
 Einen Raum nur bei einer Person anlegen, sonst wird doppelt angesagt.
 
 Nach der Einrichtung sind alle Schalter aus, es passiert also nichts, bis du sie einschaltest.

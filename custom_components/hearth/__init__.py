@@ -10,6 +10,7 @@ from homeassistant.helpers.typing import ConfigType
 from .astro import Astro
 from .blutdruck import Blutdruck
 from .const import DOMAIN, PLATFORMS
+from .karten import karten_anmelden
 from .lichtwecker import Lichtwecker, StoppAnsicht
 from .modul import HearthEntry, Modul
 from .raumklima import Raumklima
@@ -29,8 +30,9 @@ def _store(hass: HomeAssistant, entry: HearthEntry) -> Store[dict[str, dict[str,
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Adresse zum Ausschalten des Lichtweckers anmelden."""
+    """Karten und die Adresse zum Ausschalten des Lichtweckers anmelden."""
     hass.http.register_view(StoppAnsicht())
+    await karten_anmelden(hass)
     return True
 
 
