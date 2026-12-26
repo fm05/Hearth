@@ -43,7 +43,27 @@ const STIL = `
   .angaben { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; margin: 0; font-size: 14px; }
   .angaben dt { color: var(--secondary-text-color); }
   .angaben dd { margin: 0; text-align: right; }
-  .kacheln { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .luft { display: grid; gap: 10px; margin-top: 12px; }
+  .luft button { padding: 0; background: none; text-align: start; }
+  .messung { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+  .co2 b { font-size: 42px; line-height: 1; font-weight: 700; color: var(--zustand, var(--ton)); }
+  .co2 { white-space: nowrap; }
+  .trend { text-align: right; }
+  .verlauf svg { display: block; width: 100%; height: 96px; overflow: visible; }
+  .verlauf polyline { fill: none; stroke: #2fb3a6; stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+  .verlauf line { stroke: var(--linie); stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; }
+  .achse { display: flex; justify-content: space-between; gap: 8px; font-size: 12px;
+    color: var(--secondary-text-color); }
+  .rat, .woche { padding: 11px 12px; border-radius: 14px; background: var(--flaeche); }
+  .rat b, .woche b { display: block; font-weight: 600; }
+  .luft .kachel { display: grid; justify-items: start; min-width: 0; padding: 10px 12px; border-radius: 14px;
+    background: var(--flaeche); }
+  .kachel strong { font-size: 18px; font-weight: 600; white-space: nowrap; }
+  .kachel span, .kachel em { font-size: 12px; font-style: normal; }
+  .tagesbalken { display: grid; grid-template-columns: repeat(7, 1fr); align-items: end; gap: 10px; margin-top: 8px; }
+  .tagesbalken span { display: grid; gap: 4px; text-align: center; font-size: 12px;
+    color: var(--secondary-text-color); }
+  .tagesbalken i { display: block; border-radius: 5px; }
   .neben { background: var(--flaeche); min-height: 48px; width: 100%; font-weight: 600; }
   section { display: grid; gap: 14px; }
   section + section { border-top: 1px solid var(--linie); padding-top: 20px; }
@@ -158,6 +178,34 @@ function h(tag, eigenschaften = {}, ...kinder) {
   return el;
 }
 
+/** Jüngstes Lüften: CO₂ fällt binnen 20 Minuten um 20 % und mindestens 200 ppm. */
+function zuletzt_gelueftet(punkte) {
+  for (let i = punkte.length - 1; i > 0; i--) {
+    const [zeit, wert] = punkte[i];
+    if (wert >= punkte[i - 1][1]) continue; // nur das Ende eines Abfalls zählt
+    for (let j = i - 1; j >= 0 && zeit - punkte[j][0] <= 20 * 60000; j--) {
+      if (punkte[j][1] - wert >= Math.max(200, 0.2 * punkte[j][1])) return zeit;
+    }
+  }
+  return null;
+}
+
+/** Richtung der letzten halben Stunde und Minuten bis zur nächsten Schwelle. */
+function co2_trend(punkte, jetzt, wert, schwellen) {
+  const alt = punkte.find(([zeit]) => jetzt - zeit <= 35 * 60000);
+  if (!alt || jetzt - alt[0] < 10 * 60000) return null;
+  const je_minute = (wert - alt[1]) / ((jetzt - alt[0]) / 60000);
+  const richtung = je_minute > 1 ? "steigt" : je_minute < -1 ? "fällt" : "stabil";
+  const ziel = schwellen.find((s) => s > wert);
+  const minuten = richtung === "steigt" && ziel ? (ziel - wert) / je_minute : null;
+  return { richtung, ziel, minuten: minuten !== null && minuten <= 180 ? minuten : null };
+}
+
+/** Wasser in der Luft in g/m³: nur so sind drinnen und draußen vergleichbar. */
+function absolute_feuchte(grad, prozent) {
+  return (216.7 * (prozent / 100) * 6.112 * Math.exp((17.62 * grad) / (243.12 + grad))) / (273.15 + grad);
+}
+
 const setzen = (el, text) => {
   if (el.textContent !== text) el.textContent = text;
 };
@@ -167,14 +215,21 @@ class HearthKarte extends HTMLElement {
     return {
       schema: [
         { name: "person", selector: { entity: { filter: { domain: "person" } } } },
-        ...(this.typ === "raumklima" ? [{ name: "raum", selector: { text: {} } }] : []),
+        ...(this.typ === "raumklima"
+          ? [
+              { name: "raum", selector: { text: {} } },
+              { name: "wetter", selector: { entity: { filter: { domain: "weather" } } } },
+            ]
+          : []),
         { name: "offen", selector: { boolean: {} } },
       ],
-      computeLabel: ({ name }) => ({ person: "Person", raum: "Raum", offen: "Immer aufgeklappt starten" })[name],
+      computeLabel: ({ name }) =>
+        ({ person: "Person", raum: "Raum", wetter: "Wetter draußen", offen: "Immer aufgeklappt starten" })[name],
       computeHelper: ({ name }) =>
         ({
           person: "Leer: die Person, die gerade angemeldet ist",
           raum: "Nur nötig, wenn du mehrere Räume angelegt hast",
+          wetter: "Zeigt, ob Lüften gerade trocknet oder Feuchte hereinbringt",
         })[name],
     };
   }
@@ -256,7 +311,7 @@ class HearthKarte extends HTMLElement {
       );
       return;
     }
-    this._ids = [...Object.values(this._modul.entitaeten), ...Object.values(this._modul.quellen), "sun.sun"];
+    this._ids = [...Object.values(this._modul.entitaeten), ...Object.values(this._modul.quellen), "sun.sun", this._config.wetter];
     this._anzeigen = [];
     this._fremde = [];
     this._rahmen(this._bauen());
@@ -1360,12 +1415,15 @@ class HearthRaumklima extends HearthKarte {
   static titel = "Raumklima";
 
   _bauen() {
-    const { quellen, titel, entitaeten } = this._modul;
+    const { entitaeten } = this._modul;
     const knopf = h(
       "button",
       { type: "button", className: "neben", onclick: () => this._druecken("button.ansagen").catch(() => {}) },
       "Luft jetzt ansagen",
     );
+    this._punkte = [];
+    this._tage = [];
+    this._geholt = 0;
     return this._klappkarte(
       "raumklima",
       "mdi:air-filter",
@@ -1373,37 +1431,16 @@ class HearthRaumklima extends HearthKarte {
         const luft = this._state("sensor.lueftung")?.state;
         const staub = this._state("binary_sensor.staub")?.state === "on";
         const farbe = staub || luft === "Lüften nötig" ? SCHLECHT : { Gut: GUT, "Lüften empfohlen": MITTEL }[luft];
-        const klima = [this._mit_einheit(this._quelle_state("temperature")), this._mit_einheit(this._quelle_state("humidity"), 0)];
+        const lueften = zuletzt_gelueftet(this._punkte);
         return {
           gross: staub ? "Feinstaub hoch" : (farbe && { Gut: "Gute Luft" }[luft]) || (farbe ? luft : "–"),
-          unten: [titel, ...klima].filter(Boolean).join(", "),
+          unten: [this._modul.titel, lueften && `gelüftet ${this._vor(lueften)}`].filter(Boolean).join(" · "),
           farbe,
         };
       },
       {
         schnell: entitaeten["switch.ansage"] ? [this._schnell("switch.ansage", "Ansage", "mdi:account-voice")] : [],
-        spaeter: (innen) => {
-          const platz = h("div", { className: "kacheln" });
-          innen.prepend(platz);
-          this._einbauen(
-            platz,
-            [
-              ["co2", "CO₂", "mdi:molecule-co2", "teal"],
-              ["pm25", "Feinstaub", "mdi:blur", "brown"],
-              ["temperature", "Temperatur", "mdi:thermometer", "orange"],
-              ["humidity", "Luftfeuchte", "mdi:water-percent", "blue"],
-            ]
-              .filter(([name]) => quellen[name])
-              .map(([key, name, icon, color]) => ({
-                type: "tile",
-                entity: quellen[key],
-                name,
-                icon,
-                color,
-                features: [{ type: "trend-graph" }],
-              })),
-          );
-        },
+        immer: [this._luft()],
       },
       ...[
         ["mdi:account-voice", "Ansage", "switch.ansage", "sagt an, wenn du lüften solltest"],
@@ -1415,11 +1452,201 @@ class HearthRaumklima extends HearthKarte {
       ...(entitaeten["button.ansagen"] ? [knopf] : []),
     );
   }
+
+  /** Alles, was ohne Aufklappen sichtbar ist. Teile ohne Daten oder Anlass verschwinden. */
+  _luft() {
+    const messung = this._messung();
+    const verlauf = h("div", { className: "verlauf" });
+    const rat = this._rat();
+    const kacheln = h("div", { className: "werte" });
+    const woche = h("div", { className: "woche" });
+    const werte = [
+      ["temperature", "Temperatur", 1, (w) => (w < 19 ? ["kühl", MITTEL] : w <= 23 ? ["angenehm", GUT] : ["warm", MITTEL])],
+      ["humidity", "Luftfeuchte", 0, (w) => (w < 40 ? ["trocken", MITTEL] : w <= 60 ? ["gut", GUT] : ["feucht", MITTEL])],
+      ["pm25", "Feinstaub", 0, (w) =>
+        this._state("binary_sensor.staub")?.state === "on" ? ["hoch", SCHLECHT] : w <= 15 ? ["sauber", GUT] : ["erhöht", MITTEL]],
+    ].filter(([key]) => this._modul.quellen[key]);
+    for (const [key, name, stellen, urteil] of werte) {
+      const zahl = h("strong");
+      const wort = h("em");
+      kacheln.append(
+        h("button", { type: "button", className: "kachel", onclick: () => this._details(key) },
+          h("span", { className: "leise" }, name), zahl, wort),
+      );
+      this._anzeigen.push(() => {
+        const state = this._quelle_state(key);
+        const text = this._mit_einheit(state, stellen);
+        const [urteil_text, farbe] = text ? urteil(Number(state.state)) : ["", ""];
+        setzen(zahl, text || "–");
+        setzen(wort, urteil_text);
+        wort.style.color = farbe;
+      });
+    }
+    let gezeichnet;
+    this._anzeigen.push(() => {
+      this._holen();
+      if (gezeichnet === this._punkte) return;
+      gezeichnet = this._punkte;
+      this._verlauf(verlauf);
+      this._woche(woche);
+    });
+    return h("div", { className: "luft" }, messung, verlauf, rat, kacheln, woche);
+  }
+
+  /** CO₂ groß, daneben wohin es geht. */
+  _messung() {
+    const zahl = h("b");
+    const richtung = h("span");
+    const prognose = h("span", { className: "leise" });
+    const el = h(
+      "div",
+      { className: "messung" },
+      h("button", { type: "button", className: "co2", onclick: () => this._details("co2") },
+        zahl, h("span", { className: "leise" }, " ppm CO₂")),
+      h("div", { className: "trend" }, richtung, h("br"), prognose),
+    );
+    this._anzeigen.push(() => {
+      const state = this._quelle_state("co2");
+      const wert = this._mit_einheit(state) ? Number(state.state) : null;
+      setzen(zahl, wert === null ? "–" : this._runden(wert));
+      const { co2_empfohlen, co2_an } = this._modul.grenzen ?? {};
+      const trend = wert === null ? null : co2_trend(this._punkte, Date.now(), wert, [co2_empfohlen, co2_an]);
+      setzen(richtung, trend ? `${{ steigt: "↗", fällt: "↘", stabil: "→" }[trend.richtung]} ${trend.richtung}` : "");
+      const dauer = trend?.minuten;
+      setzen(
+        prognose,
+        dauer ? `über ${this._runden(trend.ziel)} in ca. ${dauer < 55 ? `${Math.max(1, Math.round(dauer / 10)) * 10} Min.` : `${Math.round(dauer / 60)} Std.`}` : "",
+      );
+    });
+    return el;
+  }
+
+  /** Nur sichtbar, wenn es etwas zu tun gibt: Was passiert beim Lüften? */
+  _rat() {
+    const titel = h("b");
+    const text = h("span", { className: "leise" });
+    const el = h("div", { className: "rat" }, titel, text);
+    this._anzeigen.push(() => {
+      const draussen = this._hass.states[this._config.wetter]?.attributes;
+      const feuchte = this._quelle_state("humidity");
+      const grad = this._quelle_state("temperature");
+      const co2 = Number(this._quelle_state("co2")?.state);
+      const staub = this._state("binary_sensor.staub")?.state === "on";
+      const stickig = co2 >= (this._modul.grenzen?.co2_empfohlen ?? Infinity);
+      const feucht = Number(feuchte?.state) > 60;
+      el.hidden = !(stickig || staub || feucht);
+      const celsius = (wert, einheit) => (einheit === "°F" ? ((wert - 32) * 5) / 9 : Number(wert));
+      let folge = "";
+      let unterschied = 0;
+      if (draussen?.temperature != null && draussen.humidity != null && this._mit_einheit(feuchte) && this._mit_einheit(grad)) {
+        unterschied =
+          absolute_feuchte(celsius(draussen.temperature, draussen.temperature_unit), draussen.humidity) -
+          absolute_feuchte(celsius(grad.state, grad.attributes.unit_of_measurement), Number(feuchte.state));
+        const wirkung =
+          unterschied < -0.5 ? "Lüften macht die Luft trockener." : unterschied > 0.5 ? "Lüften bringt Feuchte herein." : "Die Feuchte bleibt etwa gleich.";
+        folge = `Draußen ${this._runden(draussen.temperature)} ${draussen.temperature_unit}. ${wirkung}`;
+      }
+      setzen(
+        titel,
+        staub ? "Ursache prüfen, dann lüften" : stickig ? "Jetzt 5 bis 10 Minuten lüften" : unterschied > 0.5 ? "Feucht, draußen aber auch" : "Feucht, Lüften hilft",
+      );
+      setzen(text, staub ? `${folge} Feinstaub draußen ist nicht bekannt.`.trim() : folge);
+      text.hidden = !text.textContent;
+    });
+    return el;
+  }
+
+  /** Verlauf aus der Langzeitstatistik, höchstens alle fünf Minuten neu. */
+  async _holen() {
+    const id = this._modul.quellen.co2;
+    if (!id || Date.now() - this._geholt < 5 * 60000) return;
+    this._geholt = Date.now();
+    const holen = async (period, seit) =>
+      (await this._hass.callWS({
+        type: "recorder/statistics_during_period",
+        start_time: new Date(seit).toISOString(),
+        statistic_ids: [id],
+        period,
+        types: ["mean", "max"],
+      }))[id] ?? [];
+    const vor_sechs_tagen = new Date();
+    vor_sechs_tagen.setDate(vor_sechs_tagen.getDate() - 6);
+    try {
+      const [punkte, tage] = await Promise.all([
+        holen("5minute", Date.now() - 24 * 3600000),
+        holen("day", vor_sechs_tagen.setHours(0, 0, 0, 0)),
+      ]);
+      this._tage = tage;
+      this._punkte = punkte.filter((p) => p.mean != null).map((p) => [new Date(p.end).getTime(), p.mean, p.max]);
+    } catch {
+      return; // ohne Recorder bleibt die Karte ohne Verlauf
+    }
+    this._zeichnen();
+  }
+
+  _verlauf(el) {
+    const punkte = this._punkte;
+    el.hidden = punkte.length < 2;
+    if (el.hidden) return;
+    const { co2_empfohlen, co2_an } = this._modul.grenzen ?? {};
+    const schwellen = [co2_empfohlen, co2_an].filter(Boolean);
+    const unten = 400;
+    const hoch = Math.max(...punkte.map((p) => p[1]), ...schwellen, 800);
+    const [anfang, ende] = [punkte[0][0], punkte.at(-1)[0]];
+    const x = (zeit) => ((zeit - anfang) / (ende - anfang)) * 400;
+    const y = (wert) => 96 - ((Math.max(wert, unten) - unten) / (hoch - unten)) * 96;
+    const svg = (tag, attribute) => {
+      const knoten = document.createElementNS("http://www.w3.org/2000/svg", tag);
+      for (const [name, wert] of Object.entries(attribute)) knoten.setAttribute(name, wert);
+      return knoten;
+    };
+    const bild = svg("svg", { viewBox: "0 0 400 96", preserveAspectRatio: "none", role: "img", "aria-label": "CO₂ der letzten 24 Stunden" });
+    bild.append(
+      ...schwellen.map((s) => svg("line", { x1: 0, x2: 400, y1: y(s), y2: y(s) })),
+      svg("polyline", { points: punkte.map(([zeit, wert]) => `${x(zeit).toFixed(1)},${y(wert).toFixed(1)}`).join(" ") }),
+    );
+    const spitze = Math.max(...punkte.map((p) => p[2] ?? p[1]));
+    el.replaceChildren(
+      bild,
+      h("div", { className: "achse" },
+        h("span", {}, `seit ${this._uhr(new Date(anfang))}`),
+        h("span", {}, `max. ${this._runden(spitze)} · Linien ${schwellen.map((s) => this._runden(s)).join("/")}`),
+        h("span", {}, "jetzt")),
+    );
+  }
+
+  _woche(el) {
+    el.hidden = !this._tage.length;
+    const { co2_empfohlen, co2_an } = this._modul.grenzen ?? {};
+    const hoch = Math.max(...this._tage.map((t) => t.mean), co2_an ?? 0);
+    el.replaceChildren(
+      h("b", {}, "Letzte 7 Tage ", h("span", { className: "leise" }, "Ø CO₂ pro Tag")),
+      h("div", { className: "tagesbalken" },
+        ...this._tage.map((tag) => {
+          const balken = h("i");
+          balken.style.height = `${Math.round((tag.mean / hoch) * 48)}px`;
+          balken.style.background = tag.mean >= co2_an ? SCHLECHT : tag.mean >= co2_empfohlen ? MITTEL : GUT;
+          const name = this._format(new Date(tag.start), { weekday: "short" });
+          return h("span", { title: `${name}: ${this._runden(tag.mean)} ppm` }, balken, name);
+        })),
+    );
+  }
+
+  _vor(zeit) {
+    const minuten = Math.round((Date.now() - zeit) / 60000);
+    return minuten < 60 ? `vor ${Math.max(minuten, 1)} Min.` : `vor ${Math.round(minuten / 60)} Std.`;
+  }
+
+  _details(name) {
+    this.dispatchEvent(
+      new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: this._modul.quellen[name] } }),
+    );
+  }
 }
 
 for (const [typ, klasse, name, text] of [
   ["hearth-lichtwecker", HearthLichtwecker, "Hearth Lichtwecker", "Nächster Wecker, Licht, Musik und Warnung"],
-  ["hearth-raumklima", HearthRaumklima, "Hearth Raumklima", "Luft im Raum, Ansage, Lichtsignal und Verlauf"],
+  ["hearth-raumklima", HearthRaumklima, "Hearth Raumklima", "Luft im Raum mit Verlauf, Lüftungsrat und Ansage"],
   ["hearth-astro", HearthAstro, "Hearth Astro", "Sternenhimmel heute und morgen, Mond und Meldungen"],
   ["hearth-blutdruck", HearthBlutdruck, "Hearth Blutdruck", "Messung eintragen, Erinnerung und Verlauf"],
 ]) {

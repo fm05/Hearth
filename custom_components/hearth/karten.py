@@ -71,6 +71,7 @@ def _beschreiben(registry: er.EntityRegistry, modul: Modul) -> dict[str, Any]:
         "entitaeten": entitaeten,
         "titel": modul.subentry.title,
         "quellen": quellen,
+        "grenzen": {k: v for k, v in modul.konfig.items() if k.startswith("co2_")},
         "warntage": modul.konfig.get("warntage", []),
         "musik": bool(modul.konfig.get("player")),
     }
