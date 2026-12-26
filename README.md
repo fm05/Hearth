@@ -8,7 +8,11 @@ Eine Home-Assistant-Integration für mehr Komfort im Alltag. Du richtest sie pro
 
 Vor dem Wecker wird das Licht langsam heller, zur Weckzeit startet Musik und wird nach und nach lauter. Das passiert nur, wenn du zu Hause bist. Machst du die Lichter vorher aus, bleibt auch die Musik still. Wenn du willst, bekommst du abends eine Nachricht, falls für morgen früh kein Wecker gestellt ist.
 
-Du brauchst einen Sensor mit der nächsten Weckzeit, zum Beispiel aus Garmin Connect oder der Android-App. Lichter und Lautsprecher sind optional. Für die Musik nimmt Hearth die Favoriten des Lautsprechers.
+Während des Weckens zeigt das Handy an, wie lange Licht und Musik noch laufen, auf dem iPhone als Live-Aktivität. Ein Tipp darauf schaltet aus: beim Sonnenaufgang den Wecker und die Lampen, danach die Musik.
+
+Eigene Wecker legst du direkt in der Lichtwecker-Karte an, einmalig oder für bestimmte Wochentage. Für Schichtdienst trägst du deine Schichten mit Weckzeit ein und eine Folge von Tagen, die sich ab einem Datum wiederholt. An Tagen, die der Schichtplan abdeckt, kommt keine Warnung.
+
+Wenn du willst, nimmt Hearth zusätzlich die Weckzeit aus Garmin Connect oder der Android-App. Es klingelt immer der nächste Wecker, egal woher er kommt. Lichter und Lautsprecher sind ebenfalls optional. Für die Musik nimmt Hearth die Favoriten des Lautsprechers.
 
 ### Raumklima
 
@@ -25,6 +29,16 @@ Du brauchst die Integration AstroWeather, für Polarlicht zusätzlich Aurora.
 ### Blutdruck
 
 Du trägst deine Werte ein und kannst dazu vermerken, ob du zum Beispiel gerade Kaffee getrunken oder Sport gemacht hast. Morgens und abends erinnert Hearth dich auf Wunsch ans Messen. Mit der Integration Garmin Connect landen die Messungen auch in deinem Garmin-Konto.
+
+## Dashboard-Karten
+
+Zu jedem Modul gibt es eine Karte: **Hearth Lichtwecker**, **Hearth Raumklima**, **Hearth Astro** und **Hearth Blutdruck**. Sie ist zunächst klein und zeigt das Wichtigste, ein Tipp klappt die Einstellungen und je nach Karte den Verlauf auf. Du findest die Karten in der Kartenauswahl, eine Ressource musst du nicht eintragen. Der Verlauf beim Blutdruck braucht Garmin Connect.
+
+In YAML heißen sie `custom:hearth-lichtwecker`, `custom:hearth-raumklima`, `custom:hearth-astro` und `custom:hearth-blutdruck`. Diese Optionen gibt es auch im Karteneditor:
+
+- `person`: wessen Modul die Karte zeigt. Ohne Angabe die angemeldete Person.
+- `raum`: welcher Raum, falls du mehrere angelegt hast (nur Raumklima).
+- `offen: true`: die Karte startet aufgeklappt.
 
 ## Voraussetzungen
 
