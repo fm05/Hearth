@@ -51,6 +51,30 @@ const STIL = `
   .titel ha-icon { color: var(--ton); }
   .titel .text { flex: 1; min-width: 0; }
   .titel b { display: block; font-size: 16px; font-weight: 600; }
+  .liste { display: grid; gap: 8px; }
+  .eintrag { display: flex; align-items: center; gap: 12px; padding: 4px 14px; border-radius: 14px;
+    background: var(--flaeche); min-height: 56px; }
+  .eintrag .wahl { flex: 1; min-width: 0; min-height: 48px; padding: 0; background: none; text-align: start; }
+  .eintrag b { display: block; font-size: 22px; line-height: 1.2; font-weight: 500; }
+  .eintrag strong { display: block; font-weight: 600; }
+  .eintrag.still b, .eintrag.still strong { opacity: 0.5; }
+  .entwurf { display: grid; gap: 14px; padding: 14px; border-radius: 14px; background: var(--flaeche); }
+  .entwurf input[type="time"] { font-size: 28px; min-height: 60px; text-align: center; }
+  .tage { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .tage button { min-height: 44px; padding: 0; font-size: 14px; }
+  .tage button[aria-pressed="true"] { background: var(--ton); color: #1b1210; font-weight: 600; }
+  .art { display: grid; grid-template-columns: minmax(0, 1fr) 116px 48px; gap: 8px; }
+  .entwurf .art input { font-size: 16px; min-height: 48px; min-width: 0; padding: 0 8px; }
+  .art input::-webkit-calendar-picker-indicator { display: none; }
+  .art button { min-height: 48px; padding: 0; }
+  .rhythmus { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; }
+  .rhythmus button { min-height: 52px; padding: 4px; font-size: 14px; overflow: hidden; text-overflow: ellipsis; }
+  .rhythmus small { display: block; font-size: 12px; font-weight: 400; opacity: 0.75; }
+  .rhythmus .dienst { background: var(--ton); color: #1b1210; font-weight: 600; }
+  .entwurf label { display: grid; gap: 6px; }
+  .paar { display: flex; gap: 8px; }
+  .paar button { flex: 1; min-height: 48px; }
+  .paar .haupt { padding: 0 12px; }
   .aus .rest { opacity: 0.45; }
   .rest { display: grid; gap: 14px; transition: opacity 0.2s; }
   .zeile { display: grid; grid-template-columns: 104px 1fr; align-items: center; gap: 12px;
@@ -77,7 +101,7 @@ const STIL = `
     background: #fff; box-shadow: 0 1px 4px #0006; }
   ::-moz-range-thumb { width: 24px; height: 24px; border: 0; border-radius: 50%; background: #fff;
     box-shadow: 0 1px 4px #0006; }
-  select, input[type="time"] { width: 100%; box-sizing: border-box; min-height: 44px; padding: 0 12px;
+  select, input[type="time"], .entwurf input { width: 100%; box-sizing: border-box; min-height: 44px; padding: 0 12px;
     border: 1px solid var(--linie); border-radius: 12px; background: var(--flaeche); font-size: 16px;
     color-scheme: inherit; }
   option { background: var(--card-background-color, #222); color: var(--primary-text-color); }
@@ -596,6 +620,8 @@ class HearthLichtwecker extends HearthKarte {
         immer: [laeuft],
       },
       this._ablauf(),
+      this._eigene(),
+      this._schicht(),
       this._einstellungen(),
     );
   }
@@ -630,6 +656,350 @@ class HearthLichtwecker extends HearthKarte {
       marken.replaceChildren(...teile.map((t) => h("span", {}, t)));
     });
     return bahn;
+  }
+
+  /** Eigene Wecker: antippen zum Ändern, unten einen neuen anlegen. */
+  _eigene() {
+    const liste = h("div", { className: "liste" });
+    const meldung = h("div", { className: "meldung fehler", role: "alert" });
+    const hinweis = h("div", { className: "leise" }, "Licht und Musik sind aus, so weckt dich nichts.");
+    const lesen = () => this._state("sensor.weckzeit")?.attributes.eigene;
+    const gleich = (a, b) => a.zeit === b.zeit && `${a.tage}` === `${b.tage}`;
+    let entwurf = null; // { alt, zeit, tage }
+    let gezeichnet;
+
+    const senden = async (aendern) => {
+      const alle = lesen();
+      setzen(meldung, "");
+      try {
+        if (!alle) throw new Error();
+        await this._hass.callWS({
+          type: "hearth/wecker",
+          modul: this._modul.id,
+          wecker: aendern(alle).map(({ zeit, tage, an }) => ({ zeit, tage, an })),
+        });
+        return true;
+      } catch {
+        setzen(meldung, "Das hat nicht geklappt. Bitte nochmal versuchen.");
+        neu();
+        return false;
+      }
+    };
+    const schliessen = () => {
+      entwurf = null;
+      neu();
+    };
+    const oeffnen = (alt) => {
+      entwurf = { alt, zeit: alt?.zeit ?? "07:00", tage: [...(alt?.tage ?? [])] };
+      setzen(meldung, "");
+      neu();
+      liste.querySelector("input[type=time]")?.focus();
+    };
+
+    const formular = () => {
+      const wann = h("span", { className: "leise" });
+      const text = () => setzen(wann, entwurf.tage.length ? `Klingelt ${tageText(entwurf.tage)}` : "Klingelt einmal");
+      text();
+      const knopf = (tag, i) => {
+        const el = h(
+          "button",
+          {
+            type: "button",
+            "aria-label": this._format(new Date(2024, 0, i + 1, 12), { weekday: "long", timeZone: undefined }),
+            "aria-pressed": String(entwurf.tage.includes(tag)),
+            onclick: () => {
+              const an = !entwurf.tage.includes(tag);
+              entwurf.tage = TAGE.filter((t) => (t === tag ? an : entwurf.tage.includes(t)));
+              el.setAttribute("aria-pressed", String(an));
+              text();
+            },
+          },
+          TAGE_KURZ[i],
+        );
+        return el;
+      };
+      const speichern = async () => {
+        const { alt, zeit, tage } = entwurf;
+        if (!zeit) return;
+        const fertig = await senden((alle) => {
+          const wecker = { zeit, tage, an: true };
+          return [...alle.filter((w) => !gleich(w, wecker) && !(alt && gleich(w, alt))), wecker];
+        });
+        if (fertig) schliessen();
+      };
+      const loeschen = async () => {
+        const { alt } = entwurf;
+        const fertig = await senden((alle) => alle.filter((w) => !gleich(w, alt)));
+        if (fertig) schliessen();
+      };
+      return h(
+        "div",
+        { className: "entwurf" },
+        h("input", {
+          type: "time",
+          "aria-label": "Weckzeit",
+          value: entwurf.zeit,
+          oninput: (e) => (entwurf.zeit = e.target.value),
+        }),
+        h("div", { className: "tage", role: "group", "aria-label": "Wochentage" }, ...TAGE.map(knopf)),
+        wann,
+        h(
+          "div",
+          { className: "paar" },
+          h("button", { type: "button", onclick: schliessen }, "Abbrechen"),
+          ...(entwurf.alt ? [h("button", { type: "button", onclick: loeschen }, "Löschen")] : []),
+          h("button", { type: "button", className: "haupt", onclick: speichern }, "Speichern"),
+        ),
+      );
+    };
+
+    const eintrag = (w) => {
+      const wann = w.tage.length
+        ? tageText(w.tage)
+        : w.an && w.am
+          ? `einmal, ${this._tag(new Date(`${w.am}T12:00`))}`
+          : "einmal";
+      const schalter = h("input", {
+        type: "checkbox",
+        className: "schalter",
+        role: "switch",
+        checked: w.an,
+        "aria-label": `Wecker ${w.zeit}, ${wann}`,
+        onchange: () => senden((alle) => alle.map((a) => (gleich(a, w) ? { ...a, an: schalter.checked } : a))),
+      });
+      return h(
+        "div",
+        { className: w.an ? "eintrag" : "eintrag still" },
+        h(
+          "button",
+          { type: "button", className: "wahl", "aria-label": `Wecker ${w.zeit} ändern`, onclick: () => oeffnen(w) },
+          h("b", {}, w.zeit),
+          h("span", { className: "leise" }, wann),
+        ),
+        schalter,
+      );
+    };
+
+    const fremder = () => {
+      const state = this._quelle_state("wecker");
+      const zeit = new Date(state?.state);
+      if (!(zeit > Date.now())) return [];
+      const text = h("div", { className: "wahl" });
+      text.append(
+        h("b", {}, this._uhr(zeit)),
+        h("span", { className: "leise" }, `${this._tag(zeit)}, von ${state.attributes.friendly_name || "deinem Gerät"}`),
+      );
+      return [h("div", { className: "eintrag" }, text)];
+    };
+
+    const neu = () => {
+      const eigene = [...(lesen() ?? [])].sort((a, b) => a.zeit.localeCompare(b.zeit));
+      liste.replaceChildren(
+        ...fremder(),
+        ...eigene.map((w) => (entwurf?.alt && gleich(w, entwurf.alt) ? formular() : eintrag(w))),
+        entwurf && !(entwurf.alt && eigene.some((w) => gleich(w, entwurf.alt)))
+          ? formular()
+          : h("button", { type: "button", className: "neben", onclick: () => oeffnen(null) }, "Wecker hinzufügen"),
+      );
+    };
+    this._anzeigen.push(() => {
+      hinweis.hidden = this._ist_an("switch.licht") || this._ist_an("switch.musik");
+      // Nur bei Änderungen neu bauen, sonst verliert das Formular beim Tippen den Fokus
+      const stand = JSON.stringify([lesen(), this._quelle_state("wecker")?.state, this._tag(new Date())]);
+      if (stand === gezeichnet) return;
+      gezeichnet = stand;
+      neu();
+    });
+    return h("div", { className: "liste" }, liste, meldung, hinweis);
+  }
+
+  /** Schichtrhythmus: Schichten mit Weckzeit, dazu eine Folge von Tagen, die sich wiederholt. */
+  _schicht() {
+    const box = h("div", { className: "liste" });
+    const meldung = h("div", { className: "meldung fehler", role: "alert" });
+    const lesen = () => this._state("sensor.weckzeit")?.attributes.schicht;
+    const datum = (d) => new Intl.DateTimeFormat("sv-SE", { timeZone: this._hass.config?.time_zone }).format(d);
+    let entwurf = null;
+    let gezeichnet;
+
+    const senden = async (schicht) => {
+      setzen(meldung, "");
+      try {
+        await this._hass.callWS({ type: "hearth/wecker", modul: this._modul.id, schicht });
+        entwurf = null;
+      } catch {
+        setzen(meldung, "Das hat nicht geklappt. Bitte nochmal versuchen.");
+      }
+      neu();
+    };
+    const oeffnen = () => {
+      entwurf = structuredClone(lesen()) ?? {
+        an: true,
+        ab: datum(new Date()),
+        schichten: [
+          { name: "Früh", zeit: "04:30" },
+          { name: "Spät", zeit: "10:00" },
+          { name: "Nacht", zeit: "18:00" },
+        ],
+        rhythmus: [0, 0, 1, 1, 2, 2, null, null],
+      };
+      setzen(meldung, "");
+      neu();
+    };
+
+    const formular = () => {
+      const { schichten, rhythmus } = entwurf;
+      const arten = schichten.map((s, i) =>
+        h(
+          "div",
+          { className: "art" },
+          h("input", {
+            type: "text",
+            maxLength: 20,
+            value: s.name,
+            "aria-label": `Name der Schicht ${i + 1}`,
+            oninput: (e) => (s.name = e.target.value),
+            onchange: () => tage(),
+          }),
+          h("input", {
+            type: "time",
+            value: s.zeit ?? "",
+            "aria-label": `Weckzeit der Schicht ${i + 1}`,
+            oninput: (e) => (s.zeit = e.target.value || null),
+          }),
+          h(
+            "button",
+            {
+              type: "button",
+              "aria-label": `Schicht ${s.name} löschen`,
+              onclick: () => {
+                schichten.splice(i, 1);
+                entwurf.rhythmus = rhythmus.map((n) => (n === null || n === i ? null : n > i ? n - 1 : n));
+                neu();
+              },
+            },
+            "✕",
+          ),
+        ),
+      );
+      const raster = h("div", { className: "rhythmus", role: "group", "aria-label": "Rhythmus" });
+      const text = (el, i) => {
+        const n = rhythmus[i];
+        el.className = n === null ? "" : "dienst";
+        el.replaceChildren(h("small", {}, `Tag ${i + 1}`), n === null ? "Frei" : schichten[n].name || "?");
+      };
+      const tage = () =>
+        raster.replaceChildren(
+          ...rhythmus.map((_, i) => {
+            const el = h("button", {
+              type: "button",
+              onclick: () => {
+                const n = rhythmus[i] === null ? 0 : rhythmus[i] + 1;
+                rhythmus[i] = n < schichten.length ? n : null;
+                text(el, i);
+              },
+            });
+            text(el, i);
+            return el;
+          }),
+        );
+      tage();
+      const laenge = (aendern) => () => {
+        aendern();
+        tage();
+      };
+      const speichern = () => {
+        if (schichten.some((s) => !s.name.trim())) return setzen(meldung, "Bitte jeder Schicht einen Namen geben.");
+        if (!entwurf.ab) return setzen(meldung, "Bitte ein Datum für Tag 1 wählen.");
+        senden({ ...entwurf, an: true });
+      };
+      return h(
+        "div",
+        { className: "entwurf" },
+        h("span", { className: "leise" }, "Schichten mit Weckzeit. Ohne Uhrzeit klingelt nichts."),
+        ...arten,
+        ...(schichten.length < 10
+          ? [
+              h(
+                "button",
+                {
+                  type: "button",
+                  className: "neben",
+                  onclick: () => {
+                    schichten.push({ name: `Schicht ${schichten.length + 1}`, zeit: "07:00" });
+                    neu();
+                  },
+                },
+                "Schicht hinzufügen",
+              ),
+            ]
+          : []),
+        h("span", { className: "leise" }, "Rhythmus: Tag antippen, um die Schicht zu wechseln. Danach beginnt er von vorn."),
+        raster,
+        h(
+          "div",
+          { className: "paar" },
+          h("button", { type: "button", onclick: laenge(() => rhythmus.length > 1 && rhythmus.pop()) }, "Tag weniger"),
+          h("button", { type: "button", onclick: laenge(() => rhythmus.length < 84 && rhythmus.push(null)) }, "Tag mehr"),
+        ),
+        h(
+          "label",
+          {},
+          h("span", { className: "leise" }, "Tag 1 ist am"),
+          h("input", { type: "date", value: entwurf.ab, oninput: (e) => (entwurf.ab = e.target.value) }),
+        ),
+        h(
+          "div",
+          { className: "paar" },
+          h("button", { type: "button", onclick: () => ((entwurf = null), setzen(meldung, ""), neu()) }, "Abbrechen"),
+          h("button", { type: "button", className: "haupt", onclick: speichern }, "Speichern"),
+        ),
+      );
+    };
+
+    const uebersicht = (plan) => {
+      if (!plan) return h("button", { type: "button", className: "neben", onclick: oeffnen }, "Schichtdienst einrichten");
+      const tag = (plus) => {
+        const vergangen = Math.round((Date.parse(datum(new Date())) - Date.parse(plan.ab)) / 864e5) + plus;
+        if (vergangen < 0) return null;
+        const n = plan.rhythmus[vergangen % plan.rhythmus.length];
+        return n === null ? "frei" : `${plan.schichten[n].name}${plan.schichten[n].zeit ? ` ${plan.schichten[n].zeit}` : ""}`;
+      };
+      const [heute, morgen] = [tag(0), tag(1)];
+      const wann = !plan.an
+        ? "aus"
+        : heute
+          ? `heute ${heute}, morgen ${morgen}`
+          : `ab ${this._tag(new Date(`${plan.ab}T12:00`))}`;
+      const schalter = h("input", {
+        type: "checkbox",
+        className: "schalter",
+        role: "switch",
+        checked: plan.an,
+        "aria-label": "Schichtdienst",
+        onchange: () => senden({ ...plan, an: schalter.checked }),
+      });
+      return h(
+        "div",
+        { className: plan.an ? "eintrag" : "eintrag still" },
+        h(
+          "button",
+          { type: "button", className: "wahl", "aria-label": "Schichtdienst ändern", onclick: oeffnen },
+          h("strong", {}, "Schichtdienst"),
+          h("span", { className: "leise" }, wann),
+        ),
+        schalter,
+      );
+    };
+
+    const neu = () => box.replaceChildren(entwurf ? formular() : uebersicht(lesen()));
+    this._anzeigen.push(() => {
+      const stand = JSON.stringify([lesen(), datum(new Date())]);
+      if (stand === gezeichnet) return;
+      gezeichnet = stand;
+      if (!entwurf) neu();
+    });
+    return h("div", { className: "liste" }, box, meldung);
   }
 
   _einstellungen() {
