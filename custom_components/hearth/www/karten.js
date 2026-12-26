@@ -43,21 +43,42 @@ const STIL = `
   .angaben { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; margin: 0; font-size: 14px; }
   .angaben dt { color: var(--secondary-text-color); }
   .angaben dd { margin: 0; text-align: right; }
-  .luft { display: grid; gap: 10px; margin-top: 12px; }
+  .weckzeit { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+  .weckzeit .uhr { display: block; font-size: 56px; line-height: 1.05; font-weight: 700; letter-spacing: -0.02em;
+    color: var(--ton); }
+  .weckzeit .rechts { text-align: right; padding-bottom: 6px; }
+  .wecker.block { display: grid; gap: 14px; }
+  .wecker .laeuft { display: grid; }
+  .sieben { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin: 0; padding: 0;
+    list-style: none; }
+  .sieben li { display: grid; justify-items: center; gap: 2px; padding: 8px 0; border-radius: 10px;
+    background: var(--flaeche); font-size: 12px; color: var(--secondary-text-color); }
+  .sieben b { font-size: 13px; color: var(--primary-text-color); }
+  .sieben .an { background: var(--ton); color: #1b1210; }
+  .sieben .an b { color: #1b1210; }
+  .reihe { border-top: 1px solid var(--linie); padding-top: 10px; display: grid; gap: 14px; }
+  .reihe .titel button { flex: 1; min-width: 0; min-height: 44px; display: flex; align-items: center; gap: 8px;
+    padding: 0; background: none; text-align: start; }
+  .reihe .titel button > ha-icon { flex: none; color: var(--secondary-text-color); transition: transform 0.25s; }
+  .reihe.auf .titel button > ha-icon { transform: rotate(180deg); }
+  .luft { display: grid; gap: 16px; margin-top: 14px; }
   .luft button { padding: 0; background: none; text-align: start; }
   .messung { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
   .co2 b { font-size: 42px; line-height: 1; font-weight: 700; color: var(--zustand, var(--ton)); }
   .co2 { white-space: nowrap; }
   .trend { text-align: right; }
   .verlauf svg { display: block; width: 100%; height: 96px; overflow: visible; }
-  .verlauf polyline { fill: none; stroke: #2fb3a6; stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+  .verlauf polyline, .verlauf path { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round;
+    vector-effect: non-scaling-stroke; }
+  .verlauf path { stroke-width: 10; }
   .verlauf line { stroke: var(--linie); stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; }
   .achse { display: flex; justify-content: space-between; gap: 8px; font-size: 12px;
     color: var(--secondary-text-color); }
-  .rat, .woche { padding: 11px 12px; border-radius: 14px; background: var(--flaeche); }
+  .rat { padding: 11px 14px; border-radius: 14px;
+    background: color-mix(in srgb, var(--zustand, var(--ton)) 14%, transparent); }
   .rat b, .woche b { display: block; font-weight: 600; }
-  .luft .kachel { display: grid; justify-items: start; min-width: 0; padding: 10px 12px; border-radius: 14px;
-    background: var(--flaeche); }
+  .luft .werte { border-block: 1px solid var(--linie); padding-block: 10px; }
+  .luft .kachel { display: grid; justify-items: start; min-width: 0; }
   .kachel strong { font-size: 18px; font-weight: 600; white-space: nowrap; }
   .kachel span, .kachel em { font-size: 12px; font-style: normal; }
   .tagesbalken { display: grid; grid-template-columns: repeat(7, 1fr); align-items: end; gap: 10px; margin-top: 8px; }
@@ -66,7 +87,7 @@ const STIL = `
   .tagesbalken i { display: block; border-radius: 5px; }
   .neben { background: var(--flaeche); min-height: 48px; width: 100%; font-weight: 600; }
   section { display: grid; gap: 14px; }
-  section + section { border-top: 1px solid var(--linie); padding-top: 20px; }
+  section:not(.reihe) + section { border-top: 1px solid var(--linie); padding-top: 20px; }
   .titel { display: flex; align-items: center; gap: 12px; min-height: 44px; }
   .titel ha-icon { color: var(--ton); }
   .titel .text { flex: 1; min-width: 0; }
@@ -206,6 +227,38 @@ function absolute_feuchte(grad, prozent) {
   return (216.7 * (prozent / 100) * 6.112 * Math.exp((17.62 * grad) / (243.12 + grad))) / (273.15 + grad);
 }
 
+/**
+ * Die nächsten sieben Tage mit dem jeweils frühesten Wecker.
+ * `heute` ist "JJJJ-MM-TT", `jetzt` "HH:MM", `fremde` sind Wecker eines Geräts als { datum, zeit }.
+ * Heute zählt nur mit, wenn noch etwas klingelt.
+ */
+function wochenplan(heute, jetzt, eigene, schicht, fremde) {
+  const tagnummer = (datum) => Date.parse(datum) / 864e5;
+  const tag = (nummer) => {
+    const datum = new Date(nummer * 864e5).toISOString().slice(0, 10);
+    const wochentag = (new Date(nummer * 864e5).getUTCDay() + 6) % 7;
+    const zeiten = [];
+    for (const w of eigene ?? []) {
+      if (w.an && (w.tage.length ? w.tage.includes(TAGE[wochentag]) : w.am === datum)) {
+        zeiten.push({ zeit: w.zeit, quelle: "eigen" });
+      }
+    }
+    let frei = false;
+    const seit = schicht?.an ? nummer - tagnummer(schicht.ab) : -1;
+    if (seit >= 0) {
+      const art = schicht.rhythmus[seit % schicht.rhythmus.length];
+      const zeit = art === null ? null : schicht.schichten[art].zeit;
+      if (zeit) zeiten.push({ zeit, quelle: "schicht" });
+      else frei = true;
+    }
+    for (const f of fremde) if (f.datum === datum) zeiten.push({ zeit: f.zeit, quelle: "geraet" });
+    const offen = zeiten.filter((z) => datum !== heute || z.zeit > jetzt).sort((a, b) => a.zeit.localeCompare(b.zeit));
+    return { datum, wochentag, zeit: offen[0]?.zeit ?? null, quelle: offen[0]?.quelle ?? null, frei };
+  };
+  const start = tagnummer(heute) + (tag(tagnummer(heute)).zeit ? 0 : 1);
+  return Array.from({ length: 7 }, (_, i) => tag(start + i));
+}
+
 const setzen = (el, text) => {
   if (el.textContent !== text) el.textContent = text;
 };
@@ -221,7 +274,7 @@ class HearthKarte extends HTMLElement {
               { name: "wetter", selector: { entity: { filter: { domain: "weather" } } } },
             ]
           : []),
-        { name: "offen", selector: { boolean: {} } },
+        ...(this.typ === "lichtwecker" ? [] : [{ name: "offen", selector: { boolean: {} } }]),
       ],
       computeLabel: ({ name }) =>
         ({ person: "Person", raum: "Raum", wetter: "Wetter draußen", offen: "Immer aufgeklappt starten" })[name],
@@ -656,29 +709,79 @@ class HearthLichtwecker extends HearthKarte {
     this._anzeigen.push(() => {
       laeuft.hidden = this._state("binary_sensor.laeuft")?.state !== "on";
     });
-    return this._klappkarte(
-      "wecker",
-      "mdi:alarm",
-      () => {
-        const zeit = this._weckzeit();
-        if (!zeit) return { gross: "Aus", unten: "Kein Wecker gestellt" };
-        const minuten = Math.max(0, Math.round((zeit - Date.now()) / 6e4));
-        const wann =
-          minuten < 60 ? `in ${minuten} Min.` : minuten < 1440 ? `in ${Math.round(minuten / 60)} Std.` : this._tag(zeit);
-        return { gross: this._uhr(zeit), unten: `Wecker ${wann}` };
-      },
-      {
-        schnell: [
-          this._schnell("switch.licht", "Licht zum Wecken", "mdi:weather-sunset-up"),
-          ...(this._modul.musik ? [this._schnell("switch.musik", "Musik zum Wecken", "mdi:music")] : []),
-        ],
-        immer: [laeuft],
-      },
+    return h(
+      "div",
+      { className: "karte wecker block" },
+      this._kopf(),
+      laeuft,
       this._ablauf(),
+      this._woche(),
       this._eigene(),
       this._schicht(),
       this._einstellungen(),
     );
+  }
+
+  /** Die nächste Weckzeit groß, daneben wie lange noch und woher sie kommt. */
+  _kopf() {
+    const wann = h("span", { className: "leise" });
+    const uhr = h("span", { className: "uhr" });
+    const dauer = h("span");
+    const quelle = h("span", { className: "leise" });
+    this._anzeigen.push(() => {
+      const zeit = this._weckzeit();
+      const minuten = zeit ? Math.max(0, Math.round((zeit - Date.now()) / 6e4)) : 0;
+      const tag = zeit ? this._tag(zeit) : "";
+      setzen(wann, zeit ? tag[0].toUpperCase() + tag.slice(1) : "Kein Wecker gestellt");
+      setzen(uhr, zeit ? this._uhr(zeit) : "Aus");
+      setzen(dauer, !zeit ? "" : minuten < 60 ? `in ${minuten} Min.` : minuten < 2880 ? `in ${Math.round(minuten / 60)} Std.` : `in ${Math.round(minuten / 1440)} Tagen`);
+      const art = zeit && this._plan().find((t) => t.datum === this._datum_iso(zeit) && t.zeit === this._hm(zeit))?.quelle;
+      const garmin = this._modul.quellen.wecker?.includes("garmin");
+      setzen(quelle, { eigen: "eigener Wecker", schicht: "Schichtdienst", geraet: garmin ? "von deiner Garmin" : "von deinem Gerät" }[art] ?? "");
+    });
+    return h(
+      "div",
+      { className: "weckzeit" },
+      h("div", {}, wann, uhr),
+      h("div", { className: "rechts" }, dauer, h("br"), quelle),
+    );
+  }
+
+  _datum_iso(zeit) {
+    return new Intl.DateTimeFormat("sv-SE", { timeZone: this._hass.config?.time_zone }).format(zeit);
+  }
+
+  _hm(zeit) {
+    return new Intl.DateTimeFormat("sv-SE", { timeZone: this._hass.config?.time_zone, hour: "2-digit", minute: "2-digit" }).format(zeit);
+  }
+
+  _plan() {
+    const { eigene, schicht } = this._state("sensor.weckzeit")?.attributes ?? {};
+    const geraet = this._quelle_state("wecker");
+    const fremde = [geraet?.state, ...(geraet?.attributes.next_alarms ?? [])]
+      .map((wert) => new Date(wert))
+      .filter((zeit) => zeit > Date.now())
+      .map((zeit) => ({ datum: this._datum_iso(zeit), zeit: this._hm(zeit) }));
+    const jetzt = new Date();
+    return wochenplan(this._datum_iso(jetzt), this._hm(jetzt), eigene, schicht, fremde);
+  }
+
+  /** Sieben Tage nebeneinander. */
+  _woche() {
+    const liste = h("ul", { className: "sieben", "aria-label": "Wecker der nächsten sieben Tage" });
+    let gezeichnet;
+    this._anzeigen.push(() => {
+      const plan = this._plan();
+      const stand = JSON.stringify(plan);
+      if (stand === gezeichnet) return;
+      gezeichnet = stand;
+      liste.replaceChildren(
+        ...plan.map((t) =>
+          h("li", { className: t.zeit ? "an" : "" }, h("span", {}, TAGE_KURZ[t.wochentag]), h("b", {}, t.zeit ?? (t.frei ? "frei" : "–"))),
+        ),
+      );
+    });
+    return liste;
   }
 
   _weckzeit() {
@@ -835,22 +938,9 @@ class HearthLichtwecker extends HearthKarte {
       );
     };
 
-    const fremder = () => {
-      const state = this._quelle_state("wecker");
-      const zeit = new Date(state?.state);
-      if (!(zeit > Date.now())) return [];
-      const text = h("div", { className: "wahl" });
-      text.append(
-        h("b", {}, this._uhr(zeit)),
-        h("span", { className: "leise" }, `${this._tag(zeit)}, von ${state.attributes.friendly_name || "deinem Gerät"}`),
-      );
-      return [h("div", { className: "eintrag" }, text)];
-    };
-
     const neu = () => {
       const eigene = [...(lesen() ?? [])].sort((a, b) => a.zeit.localeCompare(b.zeit));
       liste.replaceChildren(
-        ...fremder(),
         ...eigene.map((w) => (entwurf?.alt && gleich(w, entwurf.alt) ? formular() : eintrag(w))),
         entwurf && !(entwurf.alt && eigene.some((w) => gleich(w, entwurf.alt)))
           ? formular()
@@ -860,7 +950,7 @@ class HearthLichtwecker extends HearthKarte {
     this._anzeigen.push(() => {
       hinweis.hidden = this._ist_an("switch.licht") || this._ist_an("switch.musik");
       // Nur bei Änderungen neu bauen, sonst verliert das Formular beim Tippen den Fokus
-      const stand = JSON.stringify([lesen(), this._quelle_state("wecker")?.state, this._tag(new Date())]);
+      const stand = JSON.stringify([lesen(), this._tag(new Date())]);
       if (stand === gezeichnet) return;
       gezeichnet = stand;
       neu();
@@ -1058,23 +1148,31 @@ class HearthLichtwecker extends HearthKarte {
   }
 
   _einstellungen() {
+    const zahl = (key) => Number(this._wert(key));
     const teile = [
-      this._abschnitt(
+      this._reihe(
         "mdi:weather-sunset-up",
         "Licht",
         "switch.licht",
-        (an) => (an ? "wird langsam heller" : "aus"),
+        () => `${zahl("number.vorlauf")} Min. vorher, bis ${zahl("number.helligkeit")} %`,
         this._stufen("number.vorlauf", "Beginnt", (n) => `${n} Min. vorher`),
         this._regler("number.helligkeit", "Helligkeit"),
       ),
     ];
     if (this._modul.musik) {
       teile.push(
-        this._abschnitt(
+        this._reihe(
           "mdi:music",
           "Musik",
           "switch.musik",
-          (an) => (an ? "ab der Weckzeit" : "aus"),
+          () =>
+            [
+              this._wert("select.quelle"),
+              `${zahl("number.lautstaerke")} %`,
+              zahl("number.musik_dauer") ? `${zahl("number.musik_dauer")} Min.` : "ohne Ende",
+            ]
+              .filter((t) => t && t !== "unknown")
+              .join(", "),
           this._zeile("Playlist", this._quelle()),
           this._regler("number.lautstaerke", "Lautstärke"),
           this._stufen("number.musik_dauer", "Spielt", (n) => (n ? `${n} Min.` : "ohne Ende")),
@@ -1082,15 +1180,47 @@ class HearthLichtwecker extends HearthKarte {
       );
     }
     teile.push(
-      this._abschnitt(
+      this._reihe(
         "mdi:bell-alert-outline",
         "Warnung ohne Wecker",
         "switch.warnung",
-        (an) => (an ? `${tageText(this._modul.warntage)}, wenn für morgen keiner gestellt ist` : "aus"),
+        () => `${tageText(this._modul.warntage)} um ${(this._wert("time.warnzeit") ?? "").slice(0, 5)}`,
         this._zeile("Um", this._uhrzeit("time.warnzeit", "Uhrzeit der Warnung")),
       ),
     );
-    return h("div", { style: "display:grid;gap:20px" }, ...teile);
+    return h("div", { style: "display:grid;gap:10px" }, ...teile);
+  }
+
+  /** Eine Zeile mit Schalter; Antippen zeigt die Regler. */
+  _reihe(icon, name, schalter, zusammen, ...inhalt) {
+    const zweite = h("span", { className: "leise" });
+    const rest = h("div", { className: "rest", hidden: true }, ...inhalt);
+    const knopf = h(
+      "button",
+      {
+        type: "button",
+        "aria-expanded": "false",
+        onclick: () => {
+          rest.hidden = !rest.hidden;
+          knopf.setAttribute("aria-expanded", String(!rest.hidden));
+          el.classList.toggle("auf", !rest.hidden);
+        },
+      },
+      h("span", { className: "text" }, h("b", {}, name), zweite),
+      h("ha-icon", { icon: "mdi:chevron-down" }),
+    );
+    const el = h(
+      "section",
+      { className: "reihe" },
+      h("div", { className: "titel" }, h("ha-icon", { icon }), knopf, this._schalter(schalter, name)),
+      rest,
+    );
+    this._anzeigen.push(() => {
+      const an = this._ist_an(schalter);
+      el.classList.toggle("aus", !an);
+      setzen(zweite, an ? zusammen() : "aus");
+    });
+    return el;
   }
 
   _quelle() {
@@ -1434,7 +1564,7 @@ class HearthRaumklima extends HearthKarte {
         const lueften = zuletzt_gelueftet(this._punkte);
         return {
           gross: staub ? "Feinstaub hoch" : (farbe && { Gut: "Gute Luft" }[luft]) || (farbe ? luft : "–"),
-          unten: [this._modul.titel, lueften && `gelüftet ${this._vor(lueften)}`].filter(Boolean).join(" · "),
+          unten: [this._modul.titel, lueften && `gelüftet ${this._vor(lueften)}`].filter(Boolean).join(", "),
           farbe,
         };
       },
@@ -1601,16 +1731,26 @@ class HearthRaumklima extends HearthKarte {
       return knoten;
     };
     const bild = svg("svg", { viewBox: "0 0 400 96", preserveAspectRatio: "none", role: "img", "aria-label": "CO₂ der letzten 24 Stunden" });
+    // Die Linie trägt die Farbe der Stufe, in der sie gerade verläuft
+    const farben = svg("linearGradient", { id: "stufen", gradientUnits: "userSpaceOnUse", x1: 0, x2: 0, y1: 0, y2: 96 });
+    const grenze = (wert) => (wert ? y(wert) / 96 : 0);
+    for (const [ort, farbe] of [
+      [0, SCHLECHT], [grenze(co2_an), SCHLECHT], [grenze(co2_an), MITTEL],
+      [grenze(co2_empfohlen), MITTEL], [grenze(co2_empfohlen), GUT], [1, GUT],
+    ]) farben.append(svg("stop", { offset: ort, "stop-color": farbe }));
+    const [, letzter] = punkte.at(-1);
     bild.append(
+      farben,
       ...schwellen.map((s) => svg("line", { x1: 0, x2: 400, y1: y(s), y2: y(s) })),
-      svg("polyline", { points: punkte.map(([zeit, wert]) => `${x(zeit).toFixed(1)},${y(wert).toFixed(1)}`).join(" ") }),
+      svg("polyline", { stroke: "url(#stufen)", points: punkte.map(([zeit, wert]) => `${x(zeit).toFixed(1)},${y(wert).toFixed(1)}`).join(" ") }),
+      svg("path", { stroke: "url(#stufen)", d: `M400 ${y(letzter).toFixed(1)}h0` }), // Punkt für "jetzt"
     );
     const spitze = Math.max(...punkte.map((p) => p[2] ?? p[1]));
     el.replaceChildren(
       bild,
       h("div", { className: "achse" },
         h("span", {}, `seit ${this._uhr(new Date(anfang))}`),
-        h("span", {}, `max. ${this._runden(spitze)} · Linien ${schwellen.map((s) => this._runden(s)).join("/")}`),
+        h("span", {}, `max. ${this._runden(spitze)}, Linien ${schwellen.map((s) => this._runden(s)).join("/")}`),
         h("span", {}, "jetzt")),
     );
   }

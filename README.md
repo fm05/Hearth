@@ -32,14 +32,14 @@ Du trägst deine Werte ein und kannst dazu vermerken, ob du zum Beispiel gerade 
 
 ## Dashboard-Karten
 
-Zu jedem Modul gibt es eine Karte: **Hearth Lichtwecker**, **Hearth Raumklima**, **Hearth Astro** und **Hearth Blutdruck**. Sie ist zunächst klein und zeigt das Wichtigste, ein Tipp klappt die Einstellungen und je nach Karte den Verlauf auf. Du findest die Karten in der Kartenauswahl, eine Ressource musst du nicht eintragen. Der Verlauf beim Blutdruck braucht Garmin Connect. Die Raumklima-Karte zeigt CO₂ mit Trend, die letzten 24 Stunden und 7 Tage, wann zuletzt gelüftet wurde und, wenn es etwas zu tun gibt, was Lüften gerade bringt.
+Zu jedem Modul gibt es eine Karte: **Hearth Lichtwecker**, **Hearth Raumklima**, **Hearth Astro** und **Hearth Blutdruck**. Sie zeigt das Wichtigste direkt, ein Tipp klappt die Einstellungen auf. Der Lichtwecker zeigt die nächste Weckzeit groß und die nächsten sieben Tage. Du findest die Karten in der Kartenauswahl, eine Ressource musst du nicht eintragen. Der Verlauf beim Blutdruck braucht Garmin Connect. Die Raumklima-Karte zeigt CO₂ mit Trend, die letzten 24 Stunden und 7 Tage, wann zuletzt gelüftet wurde und, wenn es etwas zu tun gibt, was Lüften gerade bringt.
 
 In YAML heißen sie `custom:hearth-lichtwecker`, `custom:hearth-raumklima`, `custom:hearth-astro` und `custom:hearth-blutdruck`. Diese Optionen gibt es auch im Karteneditor:
 
 - `person`: wessen Modul die Karte zeigt. Ohne Angabe die angemeldete Person.
 - `raum`: welcher Raum, falls du mehrere angelegt hast (nur Raumklima).
 - `wetter`: eine Wetter-Entität für den Vergleich mit draußen (nur Raumklima).
-- `offen: true`: die Karte startet aufgeklappt.
+- `offen: true`: die Karte startet aufgeklappt (nicht beim Lichtwecker, der zeigt alles direkt).
 
 ## Voraussetzungen
 
