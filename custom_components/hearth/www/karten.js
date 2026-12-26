@@ -1,19 +1,50 @@
-/* Hearth: Karten für Lichtwecker und Blutdruck. Man wählt nur die Person. */
+/* Hearth: eine fertige Karte pro Modul. Kompakt, beim Antippen klappen die Einstellungen auf. */
 
 const STIL = `
   :host { display: block; }
   ha-card { container-type: inline-size; overflow: hidden; }
-  .karte { padding: 20px; display: grid; gap: 24px; color: var(--primary-text-color);
+  .karte { padding: 12px 14px; color: var(--primary-text-color);
     --linie: color-mix(in srgb, var(--primary-text-color) 14%, transparent);
     --flaeche: color-mix(in srgb, var(--primary-text-color) 7%, transparent);
     --ton: var(--primary-color); font-variant-numeric: tabular-nums; }
   .wecker { --ton: #f2a33a; }
   .blutdruck { --ton: #e8616d; }
+  .astro { --ton: #93a0f5; }
+  .raumklima { --ton: #4fb286; }
   .leise { color: var(--secondary-text-color); font-size: 14px; line-height: 1.4; }
   [hidden] { display: none !important; }
-  .gross { font-size: 44px; line-height: 1; font-weight: 500; letter-spacing: -0.02em; }
-  .kopf { display: flex; justify-content: space-between; align-items: end; gap: 12px; }
-  .kopf > div { display: grid; gap: 6px; min-width: 0; }
+  .kopf { display: flex; align-items: center; gap: 6px; }
+  .kopf button { background: none; }
+  .kopf .auf { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 48px;
+    padding: 0; text-align: start; }
+  .symbol { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px;
+    color: var(--zustand, var(--ton)); background: color-mix(in srgb, var(--zustand, var(--ton)) 20%, transparent); }
+  .auf .text { flex: 1; min-width: 0; }
+  .oben { display: flex; align-items: baseline; gap: 8px; }
+  .gross { font-size: 24px; line-height: 1.15; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; }
+  .oben .leise { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .auf .unten { display: block; font-size: 13px; }
+  .kopf .schnell { flex: none; width: 44px; height: 44px; padding: 0; color: var(--secondary-text-color);
+    background: var(--flaeche); }
+  .schnell[aria-pressed="true"] { color: #1b1210; background: var(--ton); }
+  .kopf .pfeil { flex: none; width: 32px; height: 44px; padding: 0; color: var(--secondary-text-color); }
+  .pfeil ha-icon { transition: transform 0.25s; }
+  .offen .pfeil ha-icon { transform: rotate(180deg); }
+  .falte { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.25s ease; }
+  .offen .falte { grid-template-rows: 1fr; }
+  .falte > div { overflow: hidden; min-height: 0; margin: 0 -4px; padding: 0 4px; }
+  .inhalt { display: grid; gap: 20px; padding: 20px 0 6px; }
+  .nacht { display: grid; gap: 6px; }
+  .nacht .leise { display: flex; justify-content: space-between; gap: 12px; }
+  .nacht b { color: var(--primary-text-color); font-weight: 600; }
+  .himmel { display: flex; gap: 2px; height: 14px; }
+  .himmel i { flex: 1; border-radius: 4px; background: var(--linie); }
+  .himmel .klar { background: #58b368; }
+  .angaben { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; margin: 0; font-size: 14px; }
+  .angaben dt { color: var(--secondary-text-color); }
+  .angaben dd { margin: 0; text-align: right; }
+  .kacheln { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .neben { background: var(--flaeche); min-height: 48px; width: 100%; font-weight: 600; }
   section { display: grid; gap: 14px; }
   section + section { border-top: 1px solid var(--linie); padding-top: 20px; }
   .titel { display: flex; align-items: center; gap: 12px; min-height: 44px; }
@@ -60,7 +91,7 @@ const STIL = `
   .balken .musik { background: color-mix(in srgb, var(--ton) 45%, transparent); }
   .marken { display: flex; justify-content: space-between; gap: 8px; font-size: 13px;
     color: var(--secondary-text-color); }
-  .laeuft { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  .laeuft { margin-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
     padding: 12px 12px 12px 16px; border-radius: 14px;
     background: color-mix(in srgb, var(--ton) 20%, transparent); }
   .laeuft button, .haupt { background: var(--ton); color: #1b1210; font-weight: 600; min-height: 48px;
@@ -84,10 +115,10 @@ const STIL = `
   .zeiten { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .zeiten label { display: grid; gap: 6px; font-size: 13px; color: var(--secondary-text-color); }
   .zeiten input { color: var(--primary-text-color); }
-  .meldung { min-height: 20px; font-size: 14px; text-align: center; }
+  .meldung { font-size: 14px; text-align: center; }
   .fehler { color: var(--error-color, #db4437); }
   @container (max-width: 330px) { .zeile { grid-template-columns: 1fr; gap: 4px; }
-    .wert input { font-size: 28px; } }
+    .wert input { font-size: 28px; } .kopf .schnell { display: none; } }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 `;
 
@@ -110,9 +141,17 @@ const setzen = (el, text) => {
 class HearthKarte extends HTMLElement {
   static getConfigForm() {
     return {
-      schema: [{ name: "person", selector: { entity: { filter: { domain: "person" } } } }],
-      computeLabel: () => "Person",
-      computeHelper: () => "Leer: die Person, die gerade angemeldet ist",
+      schema: [
+        { name: "person", selector: { entity: { filter: { domain: "person" } } } },
+        ...(this.typ === "raumklima" ? [{ name: "raum", selector: { text: {} } }] : []),
+        { name: "offen", selector: { boolean: {} } },
+      ],
+      computeLabel: ({ name }) => ({ person: "Person", raum: "Raum", offen: "Immer aufgeklappt starten" })[name],
+      computeHelper: ({ name }) =>
+        ({
+          person: "Leer: die Person, die gerade angemeldet ist",
+          raum: "Nur nötig, wenn du mehrere Räume angelegt hast",
+        })[name],
     };
   }
 
@@ -126,20 +165,22 @@ class HearthKarte extends HTMLElement {
     this._anzeigen = []; // zeichnen je einen Teil neu
     this._offen = new Map(); // Entität -> noch nicht gesendeter Wert
     this._uhren = new Map();
+    this._fremde = []; // eingebaute Karten von Home Assistant
   }
 
   setConfig(config) {
     this._config = config;
+    this._auf = Boolean(config.offen);
     this._modul = null;
     if (this._hass) this._laden();
   }
 
   getCardSize() {
-    return 10;
+    return 2;
   }
 
   getGridOptions() {
-    return { columns: 12, min_columns: 6 };
+    return { columns: 12, min_columns: 9 };
   }
 
   connectedCallback() {
@@ -155,7 +196,7 @@ class HearthKarte extends HTMLElement {
   set hass(hass) {
     const alt = this._hass;
     this._hass = hass;
-    if (this._verlauf) this._verlauf.hass = hass;
+    for (const karte of this._fremde) karte.hass = hass;
     // Beim Neustart fehlen die Entitäten kurz, danach neu nachsehen
     if (!alt || (!this._modul && alt.config?.state !== hass.config?.state)) this._laden();
     else if (this._modul && this._ids.some((id) => alt.states[id] !== hass.states[id])) {
@@ -173,7 +214,9 @@ class HearthKarte extends HTMLElement {
       return;
     }
     if (lauf !== this._lauf) return;
-    const passend = module.filter((m) => m.typ === this.constructor.typ);
+    const passend = module.filter(
+      (m) => m.typ === this.constructor.typ && (!this._config.raum || m.titel === this._config.raum),
+    );
     const ich = Object.values(this._hass.states).find(
       (s) => s.entity_id.startsWith("person.") && s.attributes.user_id === this._hass.user?.id,
     )?.entity_id;
@@ -189,8 +232,9 @@ class HearthKarte extends HTMLElement {
       );
       return;
     }
-    this._ids = Object.values(this._modul.entitaeten);
+    this._ids = [...Object.values(this._modul.entitaeten), ...Object.values(this._modul.quellen), "sun.sun"];
     this._anzeigen = [];
+    this._fremde = [];
     this._rahmen(this._bauen());
     this._zeichnen();
   }
@@ -265,6 +309,120 @@ class HearthKarte extends HTMLElement {
   }
 
   // Bausteine
+
+  /**
+   * Kopfzeile, die man antippt, und darunter der Rest.
+   * `kopf` liefert { gross, daneben, unten, farbe }, `immer` bleibt auch zugeklappt sichtbar.
+   */
+  _klappkarte(klasse, icon, kopf, { schnell = [], immer = [], spaeter }, ...inhalt) {
+    const gross = h("span", { className: "gross" });
+    const daneben = h("span", { className: "leise" });
+    const unten = h("span", { className: "leise unten" });
+    const innen = h("div", { className: "inhalt" }, ...inhalt);
+    const falte = h("div", { className: "falte" }, h("div", {}, innen));
+    const stellen = () => {
+      karte.classList.toggle("offen", this._auf);
+      haupt.setAttribute("aria-expanded", String(this._auf));
+      falte.inert = !this._auf;
+      if (this._auf && spaeter) {
+        spaeter(innen); // Diagramme erst zeichnen, wenn sie Platz haben
+        spaeter = null;
+      }
+    };
+    const klappen = () => {
+      this._auf = !this._auf;
+      stellen();
+    };
+    const haupt = h(
+      "button",
+      { type: "button", className: "auf", onclick: klappen },
+      h("span", { className: "symbol" }, h("ha-icon", { icon })),
+      h("span", { className: "text" }, h("span", { className: "oben" }, gross, daneben), unten),
+    );
+    const pfeil = h(
+      "button",
+      { type: "button", className: "pfeil", tabIndex: -1, "aria-hidden": "true", onclick: klappen },
+      h("ha-icon", { icon: "mdi:chevron-down" }),
+    );
+    const karte = h(
+      "div",
+      { className: `karte ${klasse}` },
+      h("div", { className: "kopf" }, haupt, ...schnell, pfeil),
+      ...immer,
+      falte,
+    );
+    this._anzeigen.push(() => {
+      const k = kopf();
+      setzen(gross, k.gross);
+      setzen(daneben, k.daneben ?? "");
+      setzen(unten, k.unten);
+      karte.style.setProperty("--zustand", k.farbe ?? "var(--ton)");
+    });
+    stellen();
+    return karte;
+  }
+
+  /** Kleiner Ein/Aus-Knopf im Kopf. */
+  _schnell(key, name, icon) {
+    const el = h(
+      "button",
+      {
+        type: "button",
+        className: "schnell",
+        "aria-label": name,
+        title: name,
+        onclick: () => this._umschalten(key, !this._ist_an(key)),
+      },
+      h("ha-icon", { icon }),
+    );
+    this._anzeigen.push(() => el.setAttribute("aria-pressed", String(this._ist_an(key))));
+    return el;
+  }
+
+  /** Name und Wert untereinander; leere Werte fallen weg. */
+  _angaben(...zeilen) {
+    return h(
+      "dl",
+      { className: "angaben" },
+      ...zeilen.flatMap(([name, wert]) => {
+        const [dt, dd] = [h("dt", {}, name), h("dd")];
+        this._anzeigen.push(() => {
+          const text = wert();
+          dt.hidden = dd.hidden = !text;
+          setzen(dd, text || "");
+        });
+        return [dt, dd];
+      }),
+    );
+  }
+
+  async _einbauen(platz, configs) {
+    if (!window.loadCardHelpers) return;
+    const helfer = await window.loadCardHelpers();
+    for (const config of configs) {
+      const karte = helfer.createCardElement(config);
+      karte.hass = this._hass;
+      this._fremde.push(karte);
+      platz.append(karte);
+    }
+  }
+
+  _quelle_state(name) {
+    return this._hass.states[this._modul.quellen[name]];
+  }
+
+  /** Zahl mit Einheit, oder nichts, wenn der Wert fehlt. */
+  _mit_einheit(state, stellen = 1) {
+    if (!state || state.state === "" || !Number.isFinite(Number(state.state))) return "";
+    const einheit = state.attributes.unit_of_measurement;
+    return `${this._runden(state.state, stellen)}${einheit ? ` ${einheit}` : ""}`;
+  }
+
+  _runden(wert, stellen = 0) {
+    return new Intl.NumberFormat(this._hass.locale?.language || "de", {
+      maximumFractionDigits: stellen,
+    }).format(Number(wert));
+  }
 
   _schalter(key, name) {
     const el = h("input", {
@@ -356,7 +514,7 @@ class HearthKarte extends HTMLElement {
         h("div", { className: "text" }, h("b", {}, name), zweite),
         this._schalter(schalter, name),
       ),
-      h("div", { className: "rest" }, ...inhalt),
+      ...(inhalt.length ? [h("div", { className: "rest" }, ...inhalt)] : []),
     );
     this._anzeigen.push(() => {
       const an = this._ist_an(schalter);
@@ -380,9 +538,9 @@ class HearthKarte extends HTMLElement {
   _tag(datum) {
     const tag = (d) => this._format(d, { year: "numeric", month: "2-digit", day: "2-digit" });
     const jetzt = new Date();
-    if (tag(datum) === tag(jetzt)) return "Heute";
-    if (tag(datum) === tag(new Date(jetzt.getTime() + 864e5))) return "Morgen";
-    if (tag(datum) === tag(new Date(jetzt.getTime() - 864e5))) return "Gestern";
+    if (tag(datum) === tag(jetzt)) return "heute";
+    if (tag(datum) === tag(new Date(jetzt.getTime() + 864e5))) return "morgen";
+    if (tag(datum) === tag(new Date(jetzt.getTime() - 864e5))) return "gestern";
     return this._format(datum, { weekday: "long", day: "numeric", month: "long" });
   }
 }
@@ -410,23 +568,6 @@ class HearthLichtwecker extends HearthKarte {
   static titel = "Lichtwecker";
 
   _bauen() {
-    const karte = h("div", { className: "karte wecker" });
-    karte.append(this._kopf(), this._einstellungen());
-    return karte;
-  }
-
-  _weckzeit() {
-    const zeit = new Date(this._state("sensor.weckzeit")?.state);
-    return Number.isNaN(zeit.getTime()) ? null : zeit;
-  }
-
-  _kopf() {
-    const zeit = h("div", { className: "gross" });
-    const wann = h("div", { className: "leise" });
-    const licht = h("i", { className: "licht" });
-    const musik = h("i", { className: "musik" });
-    const marken = h("div", { className: "marken" });
-    const bahn = h("div", { className: "bahn" }, h("div", { className: "balken" }, licht, musik), marken);
     const laeuft = h(
       "div",
       { className: "laeuft", role: "status" },
@@ -435,22 +576,48 @@ class HearthLichtwecker extends HearthKarte {
     );
     this._anzeigen.push(() => {
       laeuft.hidden = this._state("binary_sensor.laeuft")?.state !== "on";
-      const weckzeit = this._weckzeit();
-      setzen(zeit, weckzeit ? this._uhr(weckzeit) : "Kein Wecker");
-      if (!weckzeit) {
-        setzen(wann, "Stell einen auf deiner Uhr oder deinem Handy.");
-        bahn.hidden = true;
-        return;
-      }
-      const minuten = Math.max(0, Math.round((weckzeit - Date.now()) / 6e4));
-      const [std, min] = [Math.floor(minuten / 60), minuten % 60];
-      const rest = std >= 48 ? "" : `, in ${std ? `${std} Std. ` : ""}${min} Min.`;
-      setzen(wann, this._tag(weckzeit) + rest);
+    });
+    return this._klappkarte(
+      "wecker",
+      "mdi:alarm",
+      () => {
+        const zeit = this._weckzeit();
+        if (!zeit) return { gross: "Aus", unten: "Kein Wecker gestellt" };
+        const minuten = Math.max(0, Math.round((zeit - Date.now()) / 6e4));
+        const wann =
+          minuten < 60 ? `in ${minuten} Min.` : minuten < 1440 ? `in ${Math.round(minuten / 60)} Std.` : this._tag(zeit);
+        return { gross: this._uhr(zeit), unten: `Wecker ${wann}` };
+      },
+      {
+        schnell: [
+          this._schnell("switch.licht", "Licht zum Wecken", "mdi:weather-sunset-up"),
+          ...(this._modul.musik ? [this._schnell("switch.musik", "Musik zum Wecken", "mdi:music")] : []),
+        ],
+        immer: [laeuft],
+      },
+      this._ablauf(),
+      this._einstellungen(),
+    );
+  }
 
+  _weckzeit() {
+    const zeit = new Date(this._state("sensor.weckzeit")?.state);
+    return Number.isNaN(zeit.getTime()) ? null : zeit;
+  }
+
+  /** Balken: erst Licht, dann Musik. */
+  _ablauf() {
+    const licht = h("i", { className: "licht" });
+    const musik = h("i", { className: "musik" });
+    const marken = h("div", { className: "marken" });
+    const bahn = h("div", { className: "bahn" }, h("div", { className: "balken" }, licht, musik), marken);
+    this._anzeigen.push(() => {
+      const weckzeit = this._weckzeit();
       const vorlauf = this._ist_an("switch.licht") ? Number(this._wert("number.vorlauf")) : 0;
       const mitMusik = this._modul.musik && this._ist_an("switch.musik");
       const dauer = mitMusik ? Number(this._wert("number.musik_dauer")) : 0;
-      bahn.hidden = !vorlauf && !mitMusik;
+      bahn.hidden = !weckzeit || (!vorlauf && !mitMusik);
+      if (bahn.hidden) return;
       licht.hidden = !vorlauf;
       musik.hidden = !mitMusik;
       licht.style.flex = `${vorlauf} 0 0`;
@@ -462,8 +629,7 @@ class HearthLichtwecker extends HearthKarte {
       }
       marken.replaceChildren(...teile.map((t) => h("span", {}, t)));
     });
-    return h("div", { style: "display:grid;gap:18px" },
-      h("div", { className: "kopf" }, h("div", {}, zeit, wann)), bahn, laeuft);
+    return bahn;
   }
 
   _einstellungen() {
@@ -536,10 +702,19 @@ class HearthBlutdruck extends HearthKarte {
   static titel = "Blutdruck";
 
   _bauen() {
-    return h(
-      "div",
-      { className: "karte blutdruck" },
-      this._kopf(),
+    return this._klappkarte(
+      "blutdruck",
+      "mdi:heart-pulse",
+      () => {
+        const letzte = this._letzte();
+        if (!letzte) return { gross: "–", unten: "Blutdruck, noch keine Messung" };
+        return {
+          gross: letzte.wert,
+          daneben: letzte.puls ? `Puls ${letzte.puls}` : "",
+          unten: `Blutdruck, ${this._tag(letzte.zeit)} ${this._uhr(letzte.zeit)}`,
+        };
+      },
+      { spaeter: (innen) => this._diagramm(innen) },
       this._eingabe(),
       this._abschnitt(
         "mdi:bell-outline",
@@ -553,14 +728,13 @@ class HearthBlutdruck extends HearthKarte {
           h("label", {}, "Abends", this._uhrzeit("time.abends", "Abends")),
         ),
       ),
-      ...this._diagramm(),
     );
   }
 
   /** Neueste Messung, egal ob hier oder direkt bei Garmin eingetragen. */
   _letzte() {
     const hier = this._state("sensor.letzte");
-    const { systolisch, diastolisch, puls } = this._modul.verlauf;
+    const { systolisch, diastolisch, puls } = this._modul.quellen;
     const garmin = systolisch && this._hass.states[systolisch];
     const liste = [];
     if (hier?.attributes.gemessen) {
@@ -574,19 +748,6 @@ class HearthBlutdruck extends HearthKarte {
       });
     }
     return liste.sort((a, b) => b.zeit - a.zeit)[0];
-  }
-
-  _kopf() {
-    const wert = h("div", { className: "gross" });
-    const wann = h("div", { className: "leise" });
-    const puls = h("div", { className: "leise" });
-    this._anzeigen.push(() => {
-      const letzte = this._letzte();
-      setzen(wert, letzte ? letzte.wert : "–");
-      setzen(wann, letzte ? `${this._tag(letzte.zeit)}, ${this._uhr(letzte.zeit)}` : "Noch keine Messung");
-      setzen(puls, letzte?.puls ? `Puls ${letzte.puls}` : "");
-    });
-    return h("div", { className: "kopf" }, h("div", {}, wert, wann), puls);
   }
 
   _feld(key, name) {
@@ -666,37 +827,233 @@ class HearthBlutdruck extends HearthKarte {
   }
 
   /** Das eingebaute Diagramm von Home Assistant mit den Garmin-Werten. */
-  _diagramm() {
-    const { systolisch, diastolisch, puls } = this._modul.verlauf;
-    if (!systolisch || !window.loadCardHelpers) return [];
-    const platz = h("section", {}, h("div", { className: "titel" },
-      h("ha-icon", { icon: "mdi:chart-line" }), h("b", {}, "Letzte 30 Tage")));
-    const namen = { [systolisch]: "Systolisch", [diastolisch]: "Diastolisch", [puls]: "Puls" };
-    window.loadCardHelpers().then((helfer) => {
-      this._verlauf = helfer.createCardElement({
+  _diagramm(innen) {
+    const { systolisch, diastolisch, puls } = this._modul.quellen;
+    if (!systolisch) return;
+    const platz = h(
+      "section",
+      { style: "--ha-card-background:none;--ha-card-border-width:0;--ha-card-box-shadow:none" },
+      h("div", { className: "titel" }, h("ha-icon", { icon: "mdi:chart-line" }), h("b", {}, "Letzte 30 Tage")),
+    );
+    innen.append(platz);
+    this._einbauen(platz, [
+      {
         type: "statistics-graph",
         chart_type: "line",
         days_to_show: 30,
         period: "day",
         stat_types: ["mean"],
-        entities: Object.entries(namen)
-          .filter(([entity]) => entity !== "undefined")
+        entities: [
+          [systolisch, "Systolisch"],
+          [diastolisch, "Diastolisch"],
+          [puls, "Puls"],
+        ]
+          .filter(([entity]) => entity)
           .map(([entity, name]) => ({ entity, name })),
-      });
-      this._verlauf.style.cssText =
-        "--ha-card-background:none;--ha-card-border-width:0;--ha-card-box-shadow:none;margin:0 -16px -16px";
-      this._verlauf.hass = this._hass;
-      platz.append(this._verlauf);
+      },
+    ]);
+  }
+}
+
+const GUT = "#58b368";
+const MITTEL = "#f2b23a";
+const SCHLECHT = "#e8616d";
+
+class HearthAstro extends HearthKarte {
+  static typ = "astro";
+  static titel = "Astro";
+
+  _bauen() {
+    const wetter = (key) => this._quelle_state("wetter")?.attributes[key];
+    const prozent = (key) => (wetter(key) == null ? "" : `${this._runden(wetter(key))} %`);
+    const sonne = (key) => this._hass.states["sun.sun"]?.attributes[key];
+    return this._klappkarte(
+      "astro",
+      "mdi:telescope",
+      () => {
+        const ampel = this._state("sensor.ampel");
+        const a = ampel?.attributes ?? {};
+        const farbe = { Gut: GUT, Mittel: MITTEL, Schlecht: SCHLECHT }[ampel?.state];
+        if (!farbe) return { gross: "–", unten: "Sternenhimmel, noch keine Vorhersage", farbe: "var(--ton)" };
+        return {
+          gross: ampel.state,
+          daneben: a.fenster ?? a.hauptproblem ?? "",
+          unten: "Sternenhimmel heute Nacht",
+          farbe,
+        };
+      },
+      {},
+      h(
+        "section",
+        {},
+        this._nacht("Heute Nacht", () => this._state("sensor.ampel")?.attributes),
+        this._nacht("Nächste Nacht", () => this._state("sensor.ampel")?.attributes.naechste_nacht),
+      ),
+      h(
+        "section",
+        {},
+        this._angaben(
+          ["Wolken jetzt", () => prozent("cloudcover_percentage")],
+          ["Transparenz", () => prozent("transparency_percentage")],
+          ["Seeing", () => prozent("seeing_percentage")],
+          ["Tau", () => (this._state("sensor.ampel")?.attributes.taugefahr ? "Gefahr, Heizung mitnehmen" : "")],
+        ),
+      ),
+      h(
+        "section",
+        {},
+        this._angaben(
+          ["Dunkel, bürgerlich", () => this._dunkel(sonne("next_dusk"), sonne("next_dawn"))],
+          ["Nautisch", () => this._dunkel(wetter("sun_next_setting_nautical"), wetter("sun_next_rising_nautical"))],
+          ["Astronomisch", () => this._dunkel(wetter("sun_next_setting_astro"), wetter("sun_next_rising_astro"))],
+          ["Milchstraßen-Zentrum", () => this._bekannt("sensor.milchstrasse")],
+        ),
+      ),
+      h(
+        "section",
+        {},
+        this._angaben(
+          ["Mond", () => prozent("moon_phase")],
+          ["Aufgang", () => this._zeitpunkt(wetter("moon_next_rising"))],
+          ["Untergang", () => this._zeitpunkt(wetter("moon_next_setting"))],
+          ["Neumond", () => this._datum(wetter("moon_next_new_moon"))],
+          ["Vollmond", () => this._datum(wetter("moon_next_full_moon"))],
+        ),
+      ),
+      this._abschnitt(
+        "mdi:bell-outline",
+        "Gute Nacht melden",
+        "switch.meldung",
+        (an) => (an ? "als Nachricht, wenn es sich lohnt" : "aus"),
+        this._zeile("Um", this._uhrzeit("time.meldezeit", "Uhrzeit der Meldung")),
+      ),
+      this._abschnitt("mdi:aurora", "Polarlicht melden", "switch.polarlicht", (an) => {
+        const chance = this._mit_einheit(this._quelle_state("polarlicht"), 0);
+        return [an ? "an" : "aus", chance && `Wahrscheinlichkeit gerade ${chance}`].filter(Boolean).join(", ");
+      }),
+    );
+  }
+
+  _bekannt(key) {
+    const wert = this._state(key)?.state;
+    return ["unknown", "unavailable"].includes(wert) ? "" : wert;
+  }
+
+  /** Eine Nacht als Streifen, ein Feld je Stunde. */
+  _nacht(name, daten) {
+    const ergebnis = h("span");
+    const streifen = h("div", { className: "himmel", role: "img" });
+    const [von, bis] = [h("span"), h("span")];
+    const el = h(
+      "div",
+      { className: "nacht" },
+      h("div", { className: "leise" }, h("b", {}, name), ergebnis),
+      streifen,
+      h("div", { className: "leise" }, von, bis),
+    );
+    this._anzeigen.push(() => {
+      const d = daten();
+      const stunden = d?.stunden ?? [];
+      el.hidden = !stunden.length;
+      if (el.hidden) return;
+      const text = d.fenster
+        ? `${d.ampel ?? this._state("sensor.ampel").state}, klar ${d.fenster}`
+        : `Keine klare Stunde${d.hauptproblem ? `, ${d.hauptproblem}` : ""}`;
+      setzen(ergebnis, text);
+      streifen.setAttribute("aria-label", `${name}: ${text}`);
+      streifen.replaceChildren(
+        ...stunden.map(([zeit, grund]) => h("i", { className: grund ? "" : "klar", title: `${zeit} ${grund ?? "klar"}` })),
+      );
+      setzen(von, stunden[0][0]);
+      setzen(bis, stunden.at(-1)[0]);
     });
-    return [platz];
+    return el;
+  }
+
+  _dunkel(ab, bis) {
+    if (!ab || !bis) return "";
+    const [a, b] = [new Date(ab), new Date(bis)];
+    return b < a ? `bis ${this._uhr(b)}` : `${this._uhr(a)} bis ${this._uhr(b)}`;
+  }
+
+  _zeitpunkt(zeit) {
+    return zeit ? `${this._tag(new Date(zeit))}, ${this._uhr(new Date(zeit))}` : "";
+  }
+
+  _datum(zeit) {
+    return zeit ? this._format(new Date(zeit), { day: "numeric", month: "long" }) : "";
+  }
+}
+
+class HearthRaumklima extends HearthKarte {
+  static typ = "raumklima";
+  static titel = "Raumklima";
+
+  _bauen() {
+    const { quellen, titel, entitaeten } = this._modul;
+    const knopf = h(
+      "button",
+      { type: "button", className: "neben", onclick: () => this._druecken("button.ansagen").catch(() => {}) },
+      "Luft jetzt ansagen",
+    );
+    return this._klappkarte(
+      "raumklima",
+      "mdi:air-filter",
+      () => {
+        const luft = this._state("sensor.lueftung")?.state;
+        const staub = this._state("binary_sensor.staub")?.state === "on";
+        const farbe = staub || luft === "Lüften nötig" ? SCHLECHT : { Gut: GUT, "Lüften empfohlen": MITTEL }[luft];
+        const klima = [this._mit_einheit(this._quelle_state("temperature")), this._mit_einheit(this._quelle_state("humidity"), 0)];
+        return {
+          gross: staub ? "Feinstaub hoch" : (farbe && { Gut: "Gute Luft" }[luft]) || (farbe ? luft : "–"),
+          unten: [titel, ...klima].filter(Boolean).join(", "),
+          farbe,
+        };
+      },
+      {
+        schnell: entitaeten["switch.ansage"] ? [this._schnell("switch.ansage", "Ansage", "mdi:account-voice")] : [],
+        spaeter: (innen) => {
+          const platz = h("div", { className: "kacheln" });
+          innen.prepend(platz);
+          this._einbauen(
+            platz,
+            [
+              ["co2", "CO₂", "mdi:molecule-co2", "teal"],
+              ["pm25", "Feinstaub", "mdi:blur", "brown"],
+              ["temperature", "Temperatur", "mdi:thermometer", "orange"],
+              ["humidity", "Luftfeuchte", "mdi:water-percent", "blue"],
+            ]
+              .filter(([name]) => quellen[name])
+              .map(([key, name, icon, color]) => ({
+                type: "tile",
+                entity: quellen[key],
+                name,
+                icon,
+                color,
+                features: [{ type: "trend-graph" }],
+              })),
+          );
+        },
+      },
+      ...[
+        ["mdi:account-voice", "Ansage", "switch.ansage", "sagt an, wenn du lüften solltest"],
+        ["mdi:alarm-light-outline", "Lichtsignal", "switch.lichtsignal", "Lampe leuchtet rot, solange die Luft schlecht ist"],
+        ["mdi:blur", "Feinstaub-Meldung", "switch.staub_meldung", "als Nachricht aufs Handy"],
+      ]
+        .filter(([, , key]) => entitaeten[key])
+        .map(([icon, name, key, text]) => this._abschnitt(icon, name, key, (an) => (an ? text : "aus"))),
+      ...(entitaeten["button.ansagen"] ? [knopf] : []),
+    );
   }
 }
 
 for (const [typ, klasse, name, text] of [
   ["hearth-lichtwecker", HearthLichtwecker, "Hearth Lichtwecker", "Nächster Wecker, Licht, Musik und Warnung"],
+  ["hearth-raumklima", HearthRaumklima, "Hearth Raumklima", "Luft im Raum, Ansage, Lichtsignal und Verlauf"],
+  ["hearth-astro", HearthAstro, "Hearth Astro", "Sternenhimmel heute und morgen, Mond und Meldungen"],
   ["hearth-blutdruck", HearthBlutdruck, "Hearth Blutdruck", "Messung eintragen, Erinnerung und Verlauf"],
 ]) {
   if (customElements.get(typ)) continue;
   customElements.define(typ, klasse);
-  (window.customCards ??= []).push({ type: typ, name, description: text, preview: false });
+  (window.customCards ??= []).push({ type: typ, name, description: text, preview: true });
 }
