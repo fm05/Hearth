@@ -30,9 +30,13 @@ Du trägst deine Werte ein und kannst dazu vermerken, ob du zum Beispiel gerade 
 
 ## Dashboard-Karten
 
-Hearth bringt zwei Karten mit: **Hearth Lichtwecker** und **Hearth Blutdruck**. Du findest sie in der Kartenauswahl und wählst nur die Person, eine Ressource musst du nicht eintragen. Der Verlauf der letzten 30 Tage in der Blutdruck-Karte braucht Garmin Connect.
+Zu jedem Modul gibt es eine Karte: **Hearth Lichtwecker**, **Hearth Raumklima**, **Hearth Astro** und **Hearth Blutdruck**. Sie ist zunächst klein und zeigt das Wichtigste, ein Tipp klappt Einstellungen und Verlauf auf. Du findest die Karten in der Kartenauswahl, eine Ressource musst du nicht eintragen. Der Verlauf beim Blutdruck braucht Garmin Connect.
 
-In YAML heißen sie `custom:hearth-lichtwecker` und `custom:hearth-blutdruck`. Ohne die Angabe `person:` zeigt die Karte die angemeldete Person.
+In YAML heißen sie `custom:hearth-lichtwecker`, `custom:hearth-raumklima`, `custom:hearth-astro` und `custom:hearth-blutdruck`. Diese Optionen gibt es auch im Karteneditor:
+
+- `person`: wessen Modul die Karte zeigt. Ohne Angabe die angemeldete Person.
+- `raum`: welcher Raum, falls du mehrere angelegt hast (nur Raumklima).
+- `offen: true`: die Karte startet aufgeklappt.
 
 ## Voraussetzungen
 
