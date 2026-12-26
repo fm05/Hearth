@@ -1,6 +1,6 @@
 """Astro: Ampel für die Nacht, Milchstraße und Polarlicht."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 import math
 from typing import Any
@@ -22,6 +22,8 @@ from .modul import _LOGGER, TEST_KNOPF, TEST_SENSOR, Modul
 DUNKEL = -6
 POLARLICHT_RUHE = timedelta(hours=2)
 VERALTET = timedelta(hours=3)
+TAG = timedelta(days=1)
+MONDTAG = timedelta(hours=24, minutes=50)  # so viel später geht der Mond täglich auf
 # Galaktisches Zentrum
 RA, DEC = 266.405, math.radians(-28.936)
 
@@ -53,7 +55,8 @@ def bewerten(
     """Stunden der (restlichen) Nacht prüfen und das beste Fenster suchen."""
     ab, bis = himmel.dunkel_ab, himmel.dunkel_bis
     start = jetzt if bis < ab else ab
-    mond_oben = himmel.mond_unter < himmel.mond_auf
+    mond_dauer = (himmel.mond_unter - himmel.mond_auf) % MONDTAG
+    verlauf = []
     probleme = dict.fromkeys(("Wolken", "Dunst", "Regen/Nebel", "Wind", "Feuchte", "Mond"), 0)
     stunden = klar = lauf = bester = 0
     lauf_ab = fenster_ab = fenster_bis = None
@@ -63,10 +66,7 @@ def bewerten(
         if t is None or not start <= t + timedelta(minutes=30) <= bis:
             continue
         stunden += 1
-        if mond_oben:
-            mond = t < himmel.mond_unter or t >= himmel.mond_auf
-        else:
-            mond = himmel.mond_auf <= t < himmel.mond_unter
+        mond = (t - himmel.mond_auf) % MONDTAG < mond_dauer
         feuchte = _z(f, "humidity", 0)
         schlecht = {
             "Wolken": _z(f, "cloudcover_percentage", 100) > max_wolken,
@@ -79,7 +79,9 @@ def bewerten(
         }
         for name, ist in schlecht.items():
             probleme[name] += ist
-        if any(schlecht.values()):
+        grund = next((name for name, ist in schlecht.items() if ist), None)
+        verlauf.append([f"{dt_util.as_local(t):%H:%M}", grund])
+        if grund:
             lauf = 0
             continue
         if not lauf:
@@ -101,6 +103,7 @@ def bewerten(
         "fenster": _spanne(max(fenster_ab, start), fenster_bis) if fenster_ab else None,
         "hauptproblem": haupt if probleme[haupt] else None,
         "taugefahr": abstand < 2,
+        "stunden": verlauf,
     }
 
 
@@ -217,13 +220,18 @@ class Astro(Modul):
         if not prognose:
             return
         jetzt = dt_util.utcnow()
-        ergebnis = bewerten(
-            prognose, himmel, jetzt,
-            self.konfig["max_wolken"], self.konfig["max_wind"], self.konfig["max_mond"],
+        grenzen = [self.konfig[k] for k in ("max_wolken", "max_wind", "max_mond")]
+        ergebnis = bewerten(prognose, himmel, jetzt, *grenzen)
+        ab, bis = himmel.dunkel_ab, himmel.dunkel_bis
+        naechste = replace(
+            himmel, dunkel_ab=ab if bis < ab else ab + TAG, dunkel_bis=bis + TAG
         )
         self._stand = jetzt
         self.werte["ampel"] = ergebnis.pop("ampel")
-        self.attribute["ampel"] = ergebnis | {"mond_prozent": round(himmel.mond_prozent)}
+        self.attribute["ampel"] = ergebnis | {
+            "mond_prozent": round(himmel.mond_prozent),
+            "naechste_nacht": bewerten(prognose, naechste, jetzt, *grenzen),
+        }
         self.werte["milchstrasse"] = milchstrasse(
             self.hass.config.latitude, self.hass.config.longitude, himmel, jetzt
         )

@@ -16,6 +16,8 @@ from .const import DOMAIN
 from .modul import Modul
 
 SKRIPT = "/hearth/karten.js"
+# Fremde Entitäten, die eine Karte zusätzlich zeigt
+QUELLEN = {"wetter": "wetter", "polarlicht": "aurora_prozent", "co2": "co2", "pm25": "pm25"}
 # Schlüssel der Garmin-Sensoren für den Verlauf
 VERLAUF = {"systolisch": "bpSystolic", "diastolisch": "bpDiastolic", "puls": "bpPulse"}
 
@@ -38,19 +40,31 @@ def _beschreiben(registry: er.EntityRegistry, modul: Modul) -> dict[str, Any]:
         for e in er.async_entries_for_config_entry(registry, modul.entry.entry_id)
         if e.unique_id.startswith(kennung)
     }
-    verlauf = {}
+    quellen = {
+        name: modul.konfig[key]
+        for name, key in QUELLEN.items()
+        if modul.konfig.get(key)
+    }
     garmin = registry.async_get(modul.konfig.get("garmin") or "")
     if garmin and garmin.config_entry_id:
         for name, key in VERLAUF.items():
             if entity_id := registry.async_get_entity_id(
                 "sensor", garmin.platform, f"{garmin.config_entry_id}_{key}"
             ):
-                verlauf[name] = entity_id
+                quellen[name] = entity_id
+    # Temperatur und Feuchte misst meist dasselbe Gerät wie das CO₂
+    co2 = registry.async_get(quellen.get("co2", ""))
+    if co2 and co2.device_id:
+        for e in er.async_entries_for_device(registry, co2.device_id):
+            klasse = e.device_class or e.original_device_class
+            if e.domain == "sensor" and klasse in ("temperature", "humidity"):
+                quellen.setdefault(klasse, e.entity_id)
     return {
         "typ": modul.subentry.subentry_type,
         "person": modul.person,
         "entitaeten": entitaeten,
-        "verlauf": verlauf,
+        "titel": modul.subentry.title,
+        "quellen": quellen,
         "warntage": modul.konfig.get("warntage", []),
         "musik": bool(modul.konfig.get("player")),
     }
