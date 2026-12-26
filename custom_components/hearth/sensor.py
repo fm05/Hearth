@@ -22,7 +22,7 @@ async def async_setup_entry(
 class HearthSensor(HearthEntity, SensorEntity):
     """Wert eines Moduls."""
 
-    _unrecorded_attributes = frozenset({"stunden", "naechste_nacht"})
+    _unrecorded_attributes = frozenset({"stunden", "naechste_nacht", "eigene", "schicht"})
 
     @property
     def native_value(self) -> Any:

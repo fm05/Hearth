@@ -34,7 +34,7 @@
           "title": "Lichtwecker",
           "description": "Vorlauf, Helligkeit, Musik und Lautstärke stellst du danach am Gerät ein.",
           "data": {
-            "wecker": "Wecker",
+            "wecker": "Wecker vom Handy oder der Uhr",
             "aufgang": "Lichter für den Sonnenaufgang",
             "glimmen": "Lichter für oranges Glimmen",
             "weckzeit_lichter": "Lichter, die zur Weckzeit angehen",
@@ -43,7 +43,7 @@
             "link": "Link beim Antippen der Nachricht"
           },
           "data_description": {
-            "wecker": "Sensor mit der nächsten Weckzeit, z. B. von Garmin Connect oder der Android-App.",
+            "wecker": "Sensor mit der nächsten Weckzeit, z. B. von Garmin Connect oder der Android-App. Eigene Wecker legst du in der Karte an.",
             "aufgang": "Werden bis zur Weckzeit langsam heller. Schaltest du alle aus, bricht der Wecker ab.",
             "glimmen": "Leuchten bis zur Weckzeit leicht orange und gehen dann aus.",
             "player": "Die Favoriten des Lautsprechers stehen danach als Musikquelle zur Auswahl.",
