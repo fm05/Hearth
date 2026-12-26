@@ -51,6 +51,7 @@ async def test_raumklima_findet_temperatur_am_selben_geraet(
     await client.send_json_auto_id({"type": "hearth/module"})
     (modul,) = (await client.receive_json())["result"]
     assert modul["quellen"] == ids
+    assert modul["grenzen"] == {"co2_empfohlen": 1000, "co2_an": 1500, "co2_aus": 800}
 
 
 async def test_skript_wird_ausgeliefert(hass, einrichten, hass_client_no_auth):
