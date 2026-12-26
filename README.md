@@ -10,7 +10,9 @@ Vor dem Wecker wird das Licht langsam heller, zur Weckzeit startet Musik und wir
 
 Während des Weckens zeigt das Handy an, wie lange Licht und Musik noch laufen, auf dem iPhone als Live-Aktivität. Ein Tipp darauf schaltet aus: beim Sonnenaufgang den Wecker und die Lampen, danach die Musik.
 
-Du brauchst einen Sensor mit der nächsten Weckzeit, zum Beispiel aus Garmin Connect oder der Android-App. Lichter und Lautsprecher sind optional. Für die Musik nimmt Hearth die Favoriten des Lautsprechers.
+Eigene Wecker legst du direkt in der Lichtwecker-Karte an, einmalig oder für bestimmte Wochentage. Für Schichtdienst trägst du deine Schichten mit Weckzeit ein und eine Folge von Tagen, die sich ab einem Datum wiederholt. An Tagen, die der Schichtplan abdeckt, kommt keine Warnung.
+
+Wenn du willst, nimmt Hearth zusätzlich die Weckzeit aus Garmin Connect oder der Android-App. Es klingelt immer der nächste Wecker, egal woher er kommt. Lichter und Lautsprecher sind ebenfalls optional. Für die Musik nimmt Hearth die Favoriten des Lautsprechers.
 
 ### Raumklima
 
