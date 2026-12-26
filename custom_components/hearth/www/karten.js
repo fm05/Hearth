@@ -71,20 +71,21 @@ const STIL = `
   .verlauf polyline, .verlauf path { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round;
     vector-effect: non-scaling-stroke; }
   .verlauf path { stroke-width: 10; }
-  .verlauf line { stroke: var(--linie); stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; }
+  .flaeche { position: relative; touch-action: pan-y; cursor: crosshair; }
+  .zeiger { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--secondary-text-color); pointer-events: none; }
+  .zeiger i { position: absolute; left: -5px; width: 11px; height: 11px; margin-top: -6px; border-radius: 50%;
+    background: var(--primary-text-color); }
+  .zeiger span { position: absolute; bottom: 100%; margin-bottom: 4px; white-space: nowrap; font-size: 13px;
+    font-weight: 600; padding: 2px 8px; border-radius: 8px; background: var(--card-background-color, #222); }
   .achse { display: flex; justify-content: space-between; gap: 8px; font-size: 12px;
     color: var(--secondary-text-color); }
   .rat { padding: 11px 14px; border-radius: 14px;
     background: color-mix(in srgb, var(--zustand, var(--ton)) 14%, transparent); }
-  .rat b, .woche b { display: block; font-weight: 600; }
+  .rat b { display: block; font-weight: 600; }
   .luft .werte { border-block: 1px solid var(--linie); padding-block: 10px; }
   .luft .kachel { display: grid; justify-items: start; min-width: 0; }
   .kachel strong { font-size: 18px; font-weight: 600; white-space: nowrap; }
   .kachel span, .kachel em { font-size: 12px; font-style: normal; }
-  .tagesbalken { display: grid; grid-template-columns: repeat(7, 1fr); align-items: end; gap: 10px; margin-top: 8px; }
-  .tagesbalken span { display: grid; gap: 4px; text-align: center; font-size: 12px;
-    color: var(--secondary-text-color); }
-  .tagesbalken i { display: block; border-radius: 5px; }
   .neben { background: var(--flaeche); min-height: 48px; width: 100%; font-weight: 600; }
   section { display: grid; gap: 14px; }
   section:not(.reihe) + section { border-top: 1px solid var(--linie); padding-top: 20px; }
@@ -1552,7 +1553,6 @@ class HearthRaumklima extends HearthKarte {
       "Luft jetzt ansagen",
     );
     this._punkte = [];
-    this._tage = [];
     this._geholt = 0;
     return this._klappkarte(
       "raumklima",
@@ -1589,7 +1589,6 @@ class HearthRaumklima extends HearthKarte {
     const verlauf = h("div", { className: "verlauf" });
     const rat = this._rat();
     const kacheln = h("div", { className: "werte" });
-    const woche = h("div", { className: "woche" });
     const werte = [
       ["temperature", "Temperatur", 1, (w) => (w < 19 ? ["kühl", MITTEL] : w <= 23 ? ["angenehm", GUT] : ["warm", MITTEL])],
       ["humidity", "Luftfeuchte", 0, (w) => (w < 40 ? ["trocken", MITTEL] : w <= 60 ? ["gut", GUT] : ["feucht", MITTEL])],
@@ -1618,9 +1617,8 @@ class HearthRaumklima extends HearthKarte {
       if (gezeichnet === this._punkte) return;
       gezeichnet = this._punkte;
       this._verlauf(verlauf);
-      this._woche(woche);
     });
-    return h("div", { className: "luft" }, messung, verlauf, rat, kacheln, woche);
+    return h("div", { className: "luft" }, messung, verlauf, rat, kacheln);
   }
 
   /** CO₂ groß, daneben wohin es geht. */
@@ -1691,23 +1689,15 @@ class HearthRaumklima extends HearthKarte {
     const id = this._modul.quellen.co2;
     if (!id || Date.now() - this._geholt < 5 * 60000) return;
     this._geholt = Date.now();
-    const holen = async (period, seit) =>
-      (await this._hass.callWS({
-        type: "recorder/statistics_during_period",
-        start_time: new Date(seit).toISOString(),
-        statistic_ids: [id],
-        period,
-        types: ["mean", "max"],
-      }))[id] ?? [];
-    const vor_sechs_tagen = new Date();
-    vor_sechs_tagen.setDate(vor_sechs_tagen.getDate() - 6);
     try {
-      const [punkte, tage] = await Promise.all([
-        holen("5minute", Date.now() - 24 * 3600000),
-        holen("day", vor_sechs_tagen.setHours(0, 0, 0, 0)),
-      ]);
-      this._tage = tage;
-      this._punkte = punkte.filter((p) => p.mean != null).map((p) => [new Date(p.end).getTime(), p.mean, p.max]);
+      const antwort = await this._hass.callWS({
+        type: "recorder/statistics_during_period",
+        start_time: new Date(Date.now() - 24 * 3600000).toISOString(),
+        statistic_ids: [id],
+        period: "5minute",
+        types: ["mean", "max"],
+      });
+      this._punkte = (antwort[id] ?? []).filter((p) => p.mean != null).map((p) => [new Date(p.end).getTime(), p.mean, p.max]);
     } catch {
       return; // ohne Recorder bleibt die Karte ohne Verlauf
     }
@@ -1741,34 +1731,35 @@ class HearthRaumklima extends HearthKarte {
     const [, letzter] = punkte.at(-1);
     bild.append(
       farben,
-      ...schwellen.map((s) => svg("line", { x1: 0, x2: 400, y1: y(s), y2: y(s) })),
       svg("polyline", { stroke: "url(#stufen)", points: punkte.map(([zeit, wert]) => `${x(zeit).toFixed(1)},${y(wert).toFixed(1)}`).join(" ") }),
       svg("path", { stroke: "url(#stufen)", d: `M400 ${y(letzter).toFixed(1)}h0` }), // Punkt für "jetzt"
     );
     const spitze = Math.max(...punkte.map((p) => p[2] ?? p[1]));
+    const punkt = h("i");
+    const text = h("span");
+    const zeiger = h("div", { className: "zeiger", hidden: true }, punkt, text);
+    const flaeche = h("div", { className: "flaeche" }, bild, zeiger);
+    const zeigen = (e) => {
+      const rahmen = flaeche.getBoundingClientRect();
+      const anteil = Math.min(1, Math.max(0, (e.clientX - rahmen.left) / rahmen.width));
+      const gesucht = anfang + anteil * (ende - anfang);
+      const [zeit, wert] = punkte.reduce((a, b) => (Math.abs(b[0] - gesucht) < Math.abs(a[0] - gesucht) ? b : a));
+      const links = (x(zeit) / 400) * 100;
+      zeiger.hidden = false;
+      zeiger.style.left = `${links}%`;
+      punkt.style.top = `${y(wert)}px`;
+      text.style.transform = `translateX(-${links}%)`; // bleibt am Rand innerhalb der Karte
+      setzen(text, `${this._uhr(new Date(zeit))}: ${this._runden(wert)} ppm`);
+    };
+    flaeche.addEventListener("pointermove", zeigen);
+    flaeche.addEventListener("pointerdown", zeigen);
+    flaeche.addEventListener("pointerleave", () => (zeiger.hidden = true));
     el.replaceChildren(
-      bild,
+      flaeche,
       h("div", { className: "achse" },
         h("span", {}, `seit ${this._uhr(new Date(anfang))}`),
-        h("span", {}, `max. ${this._runden(spitze)}, Linien ${schwellen.map((s) => this._runden(s)).join("/")}`),
+        h("span", {}, `höchstens ${this._runden(spitze)} ppm`),
         h("span", {}, "jetzt")),
-    );
-  }
-
-  _woche(el) {
-    el.hidden = !this._tage.length;
-    const { co2_empfohlen, co2_an } = this._modul.grenzen ?? {};
-    const hoch = Math.max(...this._tage.map((t) => t.mean), co2_an ?? 0);
-    el.replaceChildren(
-      h("b", {}, "Letzte 7 Tage ", h("span", { className: "leise" }, "Ø CO₂ pro Tag")),
-      h("div", { className: "tagesbalken" },
-        ...this._tage.map((tag) => {
-          const balken = h("i");
-          balken.style.height = `${Math.round((tag.mean / hoch) * 48)}px`;
-          balken.style.background = tag.mean >= co2_an ? SCHLECHT : tag.mean >= co2_empfohlen ? MITTEL : GUT;
-          const name = this._format(new Date(tag.start), { weekday: "short" });
-          return h("span", { title: `${name}: ${this._runden(tag.mean)} ppm` }, balken, name);
-        })),
     );
   }
 
