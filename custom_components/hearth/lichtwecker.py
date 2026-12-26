@@ -1,7 +1,8 @@
 """Lichtwecker: Sonnenaufgang vor dem Wecker, Musik zur Weckzeit."""
 
 import asyncio
-from datetime import datetime, timedelta
+from datetime import date, datetime, time, timedelta
+from functools import partial
 import secrets
 from typing import Any
 
@@ -48,6 +49,44 @@ def _zeitpunkt(wert: Any) -> datetime | None:
     return dt_util.as_local(wert) if isinstance(wert, datetime) else None
 
 
+def naechster(wecker: dict[str, Any], ab: datetime) -> datetime | None:
+    """Nächstes Klingeln eines eigenen Weckers nach `ab`; ohne Tage nur an seinem Datum."""
+    if not wecker["an"]:
+        return None
+    if wecker["tage"]:
+        tage = [ab.date() + timedelta(days=i) for i in range(8)]
+        tage = [t for t in tage if WOCHENTAGE[t.weekday()] in wecker["tage"]]
+    else:
+        tage = [date.fromisoformat(wecker["am"])]
+    return _erste([(tag, wecker["zeit"]) for tag in tage], ab)
+
+
+def naechste_schicht(plan: dict[str, Any] | None, ab: datetime) -> datetime | None:
+    """Nächstes Klingeln im Schichtrhythmus nach `ab`; er beginnt am Datum `ab` des Plans."""
+    if not plan or not plan["an"]:
+        return None
+    beginn = date.fromisoformat(plan["ab"])
+    erster = max(beginn, ab.date())
+    zeiten = []
+    for i in range(len(plan["rhythmus"]) + 1):
+        tag = erster + timedelta(days=i)
+        schicht = plan["rhythmus"][(tag - beginn).days % len(plan["rhythmus"])]
+        if schicht is not None and (zeit := plan["schichten"][schicht]["zeit"]):
+            zeiten.append((tag, zeit))
+    return _erste(zeiten, ab)
+
+
+def _erste(zeiten: list[tuple[date, str]], ab: datetime) -> datetime | None:
+    """Erste dieser Ortszeiten nach `ab`."""
+    for tag, uhrzeit in zeiten:
+        uhr = time.fromisoformat(uhrzeit)
+        # Umweg über UTC: Zeiten, die es bei der Sommerzeit nicht gibt, rücken vor
+        zeit = dt_util.as_utc(datetime.combine(tag, uhr, dt_util.get_default_time_zone()))
+        if zeit > dt_util.as_utc(ab):
+            return dt_util.as_local(zeit)
+    return None
+
+
 class StoppAnsicht(HomeAssistantView):
     """Ziel beim Antippen der Live-Aktivität: ausschalten und zum Dashboard.
 
@@ -74,7 +113,7 @@ class StoppAnsicht(HomeAssistantView):
 
 
 class Lichtwecker(Modul):
-    """Weckt eine Person mit Licht und Musik nach ihrem eigenen Wecker."""
+    """Weckt eine Person mit Licht und Musik: eigene Wecker, Schichten und ein Sensor."""
 
     STANDARD = {
         "licht": False,
@@ -86,6 +125,9 @@ class Lichtwecker(Modul):
         "musik_dauer": 30,
         "quelle": None,
         "warnzeit": "21:30",
+        "eigene": [],
+        "schicht": None,
+        "erledigt": None,
     }
     SWITCH = (
         SwitchEntityDescription(key="licht", name="Licht", icon="mdi:weather-sunset-up"),
@@ -144,7 +186,7 @@ class Lichtwecker(Modul):
     )
 
     _lauf: asyncio.Task[None] | None = None
-    _erledigt: datetime | None = None
+    _fremd: datetime | None = None
     _sonnenaufgang = False
     schluessel: str | None = None
 
@@ -153,9 +195,8 @@ class Lichtwecker(Modul):
         self._timer: list = []
         self.werte |= {"weckzeit": None, "start": None, "laeuft": False}
         self.bei_ende(self._timer_loeschen)
-        self.bei_ende(
-            async_track_state_change_event(self.hass, self.konfig["wecker"], self._planen)
-        )
+        if sensor := self.konfig.get("wecker"):
+            self.bei_ende(async_track_state_change_event(self.hass, sensor, self._planen))
         if player := self.konfig.get("player"):
             self.bei_ende(
                 async_track_state_change_event(self.hass, player, self._player_geaendert)
@@ -169,8 +210,8 @@ class Lichtwecker(Modul):
 
     @callback
     def geaendert(self, key: str) -> None:
-        """Neuer Vorlauf verschiebt den Start."""
-        if key == "vorlauf":
+        """Vorlauf, eigene Wecker und Schichten verschieben den Start."""
+        if key in ("vorlauf", "eigene", "schicht"):
             self._planen()
 
     @callback
@@ -179,32 +220,65 @@ class Lichtwecker(Modul):
             self._timer.pop()()
 
     @callback
-    def _planen(self, _: Any = None) -> None:
-        state = self.hass.states.get(self.konfig["wecker"])
-        if state is None or state.state == STATE_UNAVAILABLE:
-            return  # Ausfall der Quelle: letzten bekannten Wecker behalten
+    def wecker_setzen(self, liste: list[dict[str, Any]]) -> None:
+        """Eigene Wecker ersetzen; einmalige bekommen das Datum ihres nächsten Klingelns."""
         jetzt = dt_util.now()
-        weckzeit = _zeitpunkt(state.state)
-        if weckzeit and weckzeit <= jetzt:
-            weckzeit = None
+        neu = []
+        for wecker in liste:
+            if not wecker["tage"]:
+                taeglich = {**wecker, "tage": WOCHENTAGE, "an": True}
+                wecker = {**wecker, "am": naechster(taeglich, jetzt).date().isoformat()}
+            neu.append(wecker)
+        self.setzen("eigene", neu)
+
+    @callback
+    def _planen(self, _: Any = None) -> None:
+        jetzt = dt_util.now()
+        eigene = [(w, naechster(w, jetzt)) for w in self.einst["eigene"]]
+        if any(w["an"] and not zeit for w, zeit in eigene):  # einmalige sind vorbei
+            self.setzen("eigene", [{**w, "an": bool(zeit)} for w, zeit in eigene])
+            return
+        state = self.hass.states.get(self.konfig.get("wecker") or "")
+        # Ausfall der Quelle: letzten bekannten Wecker behalten
+        if state and state.state != STATE_UNAVAILABLE:
+            self._fremd = _zeitpunkt(state.state)
+        zeiten = [zeit for _, zeit in eigene if zeit]
+        if schicht := naechste_schicht(self.einst["schicht"], jetzt):
+            zeiten.append(schicht)
+        if self._fremd and self._fremd > jetzt:
+            zeiten.append(self._fremd)
+        weckzeit = min(zeiten, default=None)
         start = weckzeit and weckzeit - timedelta(minutes=self.einst["vorlauf"])
         self._timer_loeschen()
         if weckzeit:
             self._timer.append(
                 async_track_point_in_time(self.hass, self._planen, weckzeit)
             )
-            if start > jetzt and weckzeit != self._erledigt:
-                self._timer.append(
-                    async_track_point_in_time(self.hass, self._ausloesen, start)
-                )
+            if weckzeit.isoformat() != self.einst["erledigt"]:
+                self._ausloesen_um(max(start, jetzt), weckzeit)  # kurzfristig: sofort
         self.werte |= {"weckzeit": weckzeit, "start": start}
+        self.attribute["weckzeit"] = {
+            key: self.einst[key] for key in ("eigene", "schicht")
+        }
         self.melden()
 
     @callback
-    def _ausloesen(self, _: datetime) -> None:
-        self._erledigt = self.werte["weckzeit"]
-        if self.zuhause and (self.einst["licht"] or self.einst["musik"]):
-            self._ablauf_starten(test=False)
+    def _ausloesen_um(self, wann: datetime, weckzeit: datetime) -> None:
+        self._timer.append(
+            async_track_point_in_time(self.hass, partial(self._ausloesen, weckzeit), wann)
+        )
+
+    @callback
+    def _ausloesen(self, weckzeit: datetime, jetzt: datetime) -> None:
+        if self._lauf:
+            # Es weckt schon einer: nicht wieder dunkel anfangen, erst zur Weckzeit nachsehen
+            kurz_vorher = weckzeit - timedelta(seconds=1)
+            if jetzt < kurz_vorher:
+                self._ausloesen_um(kurz_vorher, weckzeit)
+                return
+        self.setzen("erledigt", weckzeit.isoformat())
+        if not self._lauf and self.zuhause and (self.einst["licht"] or self.einst["musik"]):
+            self._ablauf_starten(test=False, weckzeit=weckzeit)
 
     async def druecken(self, key: str) -> None:
         """Testlauf oder Stopp."""
@@ -219,10 +293,12 @@ class Lichtwecker(Modul):
                 )
 
     @callback
-    def _ablauf_starten(self, test: bool) -> None:
+    def _ablauf_starten(self, test: bool, weckzeit: datetime | None = None) -> None:
         if alt := self._lauf:
             alt.cancel()
-        lauf = self._lauf = self.aufgabe(self._laufen(test, alt), "Lichtwecker")
+        lauf = self._lauf = self.aufgabe(
+            self._laufen(test, alt, weckzeit), "Lichtwecker"
+        )
         self.werte["laeuft"] = True
         self.melden()
 
@@ -235,10 +311,12 @@ class Lichtwecker(Modul):
 
         lauf.add_done_callback(_fertig)
 
-    async def _laufen(self, test: bool, alt: asyncio.Task[None] | None) -> None:
+    async def _laufen(
+        self, test: bool, alt: asyncio.Task[None] | None, weckzeit: datetime | None
+    ) -> None:
         if alt:  # erst aufräumen lassen, sonst merkt sich dieser Lauf Lautstärke 0
             await asyncio.wait([alt])
-        await (self.testlauf() if test else self._ablauf(test=False))
+        await (self.testlauf() if test else self._ablauf(False, weckzeit))
 
     async def testen(self) -> None:
         """Warnung senden, dann Licht und Musik im Zeitraffer."""
@@ -247,10 +325,10 @@ class Lichtwecker(Modul):
             self.problem("Licht und Musik sind ausgeschaltet")
         await self._ablauf(test=True)
 
-    async def _ablauf(self, test: bool) -> None:
+    async def _ablauf(self, test: bool, weckzeit: datetime | None = None) -> None:
         self.schluessel = secrets.token_urlsafe(16)
         try:
-            await self._wecken(test)
+            await self._wecken(test, weckzeit)
         finally:
             self._sonnenaufgang = False
             self.schluessel = None
@@ -275,9 +353,11 @@ class Lichtwecker(Modul):
             "Lichtwecker", f"{text} Antippen zum Ausschalten.", "ablauf", **daten
         )
 
-    async def _wecken(self, test: bool) -> None:
+    async def _wecken(self, test: bool, weckzeit: datetime | None) -> None:
         uhr = self.hass.loop.time
         dauer = 60 if test else self.einst["vorlauf"] * 60
+        if weckzeit:  # kurzfristig gestellt: weniger Zeit zum Hellwerden
+            dauer = min(dauer, max((weckzeit - dt_util.now()).total_seconds(), 0))
         ende = uhr() + dauer
         aufgang = self.konfig.get("aufgang", [])
         glimmen = self.konfig.get("glimmen", [])
@@ -297,7 +377,7 @@ class Lichtwecker(Modul):
                     "light", "turn_on", aufgang,
                     brightness_pct=self.einst["helligkeit"],
                     color_temp_kelvin=3000,
-                    transition=dauer - 30,
+                    transition=max(dauer - 30, 0),
                 )
         um = dt_util.now() + timedelta(seconds=ende - uhr())
         await self._live(
@@ -411,17 +491,24 @@ class Lichtwecker(Modul):
             WOCHENTAGE[jetzt.weekday()] not in self.konfig.get("warntage", [])
         ):
             return
-        state = self.hass.states.get(self.konfig["wecker"])
-        if state is None or state.state == STATE_UNAVAILABLE:
+        von = dt_util.start_of_local_day(jetzt.date() + timedelta(days=1))
+        bis = von + timedelta(hours=12)
+        alle = [naechster(w, von - timedelta(seconds=1)) for w in self.einst["eigene"]]
+        if any(z and von <= z < bis for z in alle):
+            return
+        plan = self.einst["schicht"]
+        if plan and plan["an"] and date.fromisoformat(plan["ab"]) <= von.date():
+            return  # der Schichtplan kennt den Tag, auch wenn er frei ist
+        sensor = self.konfig.get("wecker")
+        state = self.hass.states.get(sensor or "")
+        if sensor and (state is None or state.state == STATE_UNAVAILABLE):
             await self.push(
                 "Wecker unbekannt ⏰",
                 "Dein Wecker lässt sich gerade nicht abrufen. Bitte selbst nachsehen.",
                 "kein_wecker",
             )
             return
-        von = dt_util.start_of_local_day(jetzt.date() + timedelta(days=1))
-        bis = von + timedelta(hours=12)
-        alle = [state.state, *(state.attributes.get("next_alarms") or [])]
+        alle = [state.state, *(state.attributes.get("next_alarms") or [])] if state else []
         if not any((z := _zeitpunkt(w)) and von <= z < bis for w in alle):
             await self._kein_wecker()
 

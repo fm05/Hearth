@@ -71,7 +71,7 @@ async def test_ganzer_ablauf(hass, freezer, dienste, pausen, einrichten):
     assert [d["entity_id"] for d in an] == [
         ["light.a", "light.b"], ["light.g"], ["light.a", "light.b"], ["light.bett"]
     ]
-    assert an[2]["transition"] == 570
+    assert an[2]["transition"] == pytest.approx(570, abs=6)  # der Test startet 5 s zu spät
     assert dienste["media_player.select_source"][0].data["source"] == "Zwei"
     pegel = [c.data["volume_level"] for c in dienste["media_player.volume_set"]]
     assert pegel[:2] == [0, 0.01]
@@ -80,7 +80,7 @@ async def test_ganzer_ablauf(hass, freezer, dienste, pausen, einrichten):
     assert dienste["media_player.media_pause"]
     assert modul.werte["laeuft"] is False
     # Zeitplan: 10 Min. Licht, dann 30 Min. Musik ab Weckzeit
-    assert sum(pausen[:2]) == pytest.approx(600, abs=3)
+    assert sum(pausen[:2]) == pytest.approx(600, abs=6)
     assert sum(pausen[4:4 + 12 + 54]) == 30 * 60
 
 
@@ -246,3 +246,100 @@ async def test_stopp_beendet_musik_und_stellt_lautstaerke_her(hass, dienste, ein
     await hass.async_block_till_done()
     assert dienste["media_player.media_pause"]
     assert dienste["media_player.volume_set"][-1].data["volume_level"] == 0.2
+
+
+def _eigener(zeit, *tage, an=True):
+    return {"zeit": zeit, "tage": list(tage), "an": an}
+
+
+def _um(modul):
+    zeit = modul.werte["weckzeit"]
+    return zeit and f"{dt_util.as_local(zeit):%d.%m. %H:%M}"
+
+
+async def test_eigene_wecker(hass, freezer, dienste, pausen, einrichten):
+    """Ohne Sensor: der früheste zählt, einmalige schalten sich danach ab."""
+    konfig = {k: v for k, v in KONFIG.items() if k != "wecker"}
+    modul = await einrichten("lichtwecker", konfig, licht=True)  # Montag, 21:29:30
+    assert _um(modul) is None
+    modul.wecker_setzen([
+        _eigener("07:00", "wed"), _eigener("22:00"), _eigener("21:45", "mon", an=False)
+    ])
+    assert _um(modul) == "05.01. 22:00"
+    await _vor(hass, freezer, minutes=20, seconds=40)
+    assert len(dienste["light.turn_on"]) == 4
+    await _vor(hass, freezer, minutes=10)
+    assert _um(modul) == "07.01. 07:00"
+    assert [w["an"] for w in modul.einst["eigene"]] == [True, False, False]
+    assert len(dienste["light.turn_on"]) == 4
+
+
+async def test_eigener_und_sensor(hass, freezer, dienste, pausen, einrichten):
+    """Der frühere gewinnt, danach ist der andere dran; ein Ausfall des Sensors stört nicht."""
+    modul = await einrichten("lichtwecker", KONFIG, licht=True)
+    _wecker(hass, 60)  # 22:29:30
+    modul.wecker_setzen([_eigener("22:00")])
+    await hass.async_block_till_done()
+    assert _um(modul) == "05.01. 22:00"
+    hass.states.async_set("sensor.wecker", "unavailable")
+    await _vor(hass, freezer, minutes=21)
+    await _vor(hass, freezer, minutes=10)
+    assert _um(modul) == "05.01. 22:29"
+    await _vor(hass, freezer, minutes=20)
+    assert len(dienste["light.turn_on"]) == 8
+
+
+async def test_kurzfristig_gestellt(hass, freezer, dienste, pausen, einrichten):
+    """Weniger Zeit als der Vorlauf: Licht sofort, pünktlich zur Weckzeit hell."""
+    modul = await einrichten("lichtwecker", KONFIG, licht=True)
+    modul.wecker_setzen([_eigener("21:33")])
+    await _vor(hass, freezer, seconds=1)
+    assert sum(pausen[:2]) == pytest.approx(210, abs=5)
+    modul.setzen("vorlauf", 15)  # neu geplant, weckt aber nicht doppelt
+    await _vor(hass, freezer, seconds=1)
+    assert len(dienste["light.turn_on"]) == 4
+
+
+async def test_zeitumstellung(hass, freezer, dienste, einrichten):
+    """02:30 gibt es am 29.03.2026 nicht: klingelt um 03:30 statt gar nicht."""
+    modul = await einrichten("lichtwecker", KONFIG)
+    freezer.move_to("2026-03-28 12:00:00+00:00")
+    modul.wecker_setzen([_eigener("02:30", "sun"), _eigener("07:00", "mon")])
+    assert _um(modul) == "29.03. 03:30"
+
+
+async def test_schichtrhythmus(hass, freezer, dienste, einrichten, push):
+    """Beginnt am eingestellten Tag, wiederholt sich, freie Tage bleiben still."""
+    modul = await einrichten("lichtwecker", KONFIG, warnung=True)
+    plan = {
+        "an": True,
+        "ab": "2026-01-07",
+        "schichten": [{"name": "F", "zeit": "04:30"}, {"name": "N", "zeit": "18:00"},
+                      {"name": "X", "zeit": None}],
+        "rhythmus": [0, 1, 2, None],
+    }
+    modul.setzen("schicht", plan)
+    gesehen = []
+    for _ in range(4):
+        gesehen.append(_um(modul))
+        freezer.move_to(modul.werte["weckzeit"] + timedelta(seconds=1))
+        modul._planen()
+    assert gesehen == ["07.01. 04:30", "08.01. 18:00", "11.01. 04:30", "12.01. 18:00"]
+    # Montag 12.01.: morgen ist Tag 3 ohne Weckzeit, das ist geplant und keine Warnung wert
+    await modul._warnen()
+    assert not push
+    modul.setzen("schicht", {**plan, "an": False})
+    assert _um(modul) is None
+    await modul._warnen()
+    assert push
+
+
+async def test_warnung_kennt_eigene_wecker(hass, dienste, einrichten, push):
+    hass.states.async_set("sensor.wecker", "unavailable")
+    modul = await einrichten("lichtwecker", KONFIG, warnung=True)
+    modul.wecker_setzen([_eigener("07:00", "tue")])
+    await modul._warnen()
+    assert not push
+    modul.wecker_setzen([_eigener("07:00", "wed")])
+    await modul._warnen()
+    assert push

@@ -59,3 +59,36 @@ async def test_skript_wird_ausgeliefert(hass, einrichten, hass_client_no_auth):
     assert antwort.status == 200
     text = await antwort.text()
     assert "hearth-lichtwecker" in text and "hearth-blutdruck" in text
+
+
+async def test_wecker_und_schichten_speichern(hass, einrichten, hass_ws_client):
+    """Nur gültige Eingaben werden gespeichert, und die Karte sieht sie am Sensor."""
+    modul = await einrichten("lichtwecker", {})
+    client = await hass_ws_client()
+    wecker = {"zeit": "07:00", "tage": ["mon"], "an": True}
+    schicht = {
+        "an": True, "ab": "2099-03-01", "schichten": [{"name": "Früh", "zeit": "04:30"}],
+        "rhythmus": [0, None],
+    }
+
+    async def senden(**daten):
+        await client.send_json_auto_id(
+            {"type": "hearth/wecker", "modul": modul.subentry.subentry_id, **daten}
+        )
+        return (await client.receive_json())["success"]
+
+    assert await senden(wecker=[wecker])
+    assert await senden(schicht=schicht)
+    for falsch in (
+        {"wecker": [{**wecker, "zeit": "24:00"}]},
+        {"wecker": [{**wecker, "tage": ["x"]}]},
+        {"schicht": {**schicht, "rhythmus": []}},
+        {"schicht": {**schicht, "rhythmus": [1]}},
+        {"schicht": {**schicht, "ab": "morgen"}},
+        {"modul": "x", "wecker": []},
+    ):
+        assert not await senden(**falsch)
+    await hass.async_block_till_done()
+    attribute = hass.states.get("sensor.test_lichtwecker_weckzeit").attributes
+    assert attribute["eigene"] == [wecker]
+    assert attribute["schicht"] == schicht

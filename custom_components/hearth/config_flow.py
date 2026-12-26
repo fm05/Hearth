@@ -47,7 +47,7 @@ LINK = {vol.Optional("link"): TextSelector()}
 
 SCHEMATA: dict[str, dict[vol.Marker, Any]] = {
     "lichtwecker": {
-        vol.Required("wecker"): _entitaet("sensor", device_class="timestamp"),
+        vol.Optional("wecker"): _entitaet("sensor", device_class="timestamp"),
         vol.Optional("aufgang"): _entitaet("light", True),
         vol.Optional("glimmen"): _entitaet("light", True),
         vol.Optional("weckzeit_lichter"): _entitaet("light", True),
