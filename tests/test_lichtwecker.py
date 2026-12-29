@@ -56,7 +56,7 @@ def _wecker(hass, minuten):
     return zeit
 
 
-async def test_ganzer_ablauf(hass, freezer, dienste, pausen, einrichten):
+async def test_ganzer_ablauf(hass, freezer, dienste, pausen, einrichten, push):
     modul = await einrichten(
         "lichtwecker", KONFIG, licht=True, musik=True, lautstaerke=13, quelle="Zwei"
     )
@@ -79,6 +79,7 @@ async def test_ganzer_ablauf(hass, freezer, dienste, pausen, einrichten):
     assert pegel[-1] == 0.2  # Lautstärke von vorher
     assert dienste["media_player.media_pause"]
     assert modul.werte["laeuft"] is False
+    assert not _alarme(push)
     # Zeitplan: 10 Min. Licht, dann 30 Min. Musik ab Weckzeit
     assert sum(pausen[:2]) == pytest.approx(600, abs=6)
     assert sum(pausen[4:4 + 12 + 54]) == 30 * 60
@@ -90,8 +91,9 @@ async def test_live_aktivitaet(hass, freezer, dienste, pausen, einrichten, push)
     zeit = _wecker(hass, 11)
     await _vor(hass, freezer, minutes=1, seconds=1)
     licht, musik, ende = (c.data for c in push)
-    assert licht["message"] == "Weckt um 21:40. Antippen zum Ausschalten."
+    assert licht["message"] == "Weckt um 21:40. Antippen für Optionen."
     assert licht["data"]["when"] == pytest.approx(zeit.timestamp(), abs=3)
+    assert licht["data"]["url"] == f"/x?hearth-wecker={modul.subentry.subentry_id}#y"
     assert licht["data"]["live_update"] and licht["data"]["push"]["sound"] == "none"
     assert musik["data"]["when"] == pytest.approx(dt_util.utcnow().timestamp() + 1830, abs=3)
     assert ende["message"] == "clear_notification"
@@ -119,7 +121,7 @@ async def test_antippen_schaltet_aus(
         client = await hass_client_no_auth()
         falsch = await client.get("/hearth/stopp/falsch", allow_redirects=False)
         assert falsch.headers["Location"] == "/" and modul.werte["laeuft"]
-        url = push[-1].data["data"]["url"]
+        url = f"/hearth/stopp/{modul.schluessel}"
         antwort = await client.get(f"{url}?external_auth=1", allow_redirects=False)
         await hass.async_block_till_done()
     assert antwort.status == 302
@@ -146,14 +148,19 @@ async def test_nur_zuhause_und_nur_einmal(hass, freezer, dienste, pausen, einric
     assert not dienste["light.turn_on"]
 
 
-async def test_abbruch_wenn_lichter_aus(hass, freezer, dienste, pausen, einrichten):
-    await einrichten("lichtwecker", KONFIG, licht=True, musik=True)
-    hass.states.async_set("light.a", "off")
-    hass.states.async_set("light.b", "off")
-    _wecker(hass, 11)
-    await _vor(hass, freezer, minutes=2)
+async def test_abbruch_wenn_lichter_aus(hass, freezer, dienste, einrichten, push):
+    async def _warten(sekunden):
+        if sekunden > 500:  # während des Sonnenaufgangs von Hand ausgeschaltet
+            hass.states.async_set("light.a", "off")
+            hass.states.async_set("light.b", "off")
+
+    with patch("custom_components.hearth.lichtwecker.warten", _warten):
+        await einrichten("lichtwecker", KONFIG, licht=True, musik=True)
+        _wecker(hass, 11)
+        await _vor(hass, freezer, minutes=2)
     assert len(dienste["light.turn_on"]) == 3
     assert not dienste["media_player.volume_set"]
+    assert not _alarme(push)
 
 
 async def test_ausfall_behaelt_wecker_und_geloescht_loescht(
@@ -180,6 +187,71 @@ async def test_lichtfehler_verhindert_musik_nicht(hass, freezer, dienste, pausen
     _wecker(hass, 11)
     await _vor(hass, freezer, minutes=2)
     assert dienste["media_player.select_source"][0].data["source"] == "Eins"
+
+
+def _alarme(push):
+    return [c.data for c in push if c.data["title"].startswith("Aufstehen")]
+
+
+@pytest.mark.parametrize("fehler", ["box_still", "box_weg", "quelle", "lampe", "nie_an"])
+async def test_notfall_alarm(hass, freezer, dienste, pausen, einrichten, push, fehler):
+    if fehler == "box_still":
+        hass.states.async_set("media_player.box", "idle", {"source_list": ["Eins"]})
+    elif fehler == "box_weg":
+        hass.states.async_set("media_player.box", "unavailable")
+    elif fehler == "quelle":
+        def _kaputt(call):
+            raise RuntimeError("Box weg")
+
+        hass.services.async_register("media_player", "select_source", _kaputt)
+    elif fehler == "lampe":
+        hass.states.async_set("light.a", "unavailable")
+    else:  # Befehl kam nie an: kein "schon wach"
+        hass.states.async_set("light.a", "off")
+        hass.states.async_set("light.b", "off")
+    await einrichten("lichtwecker", KONFIG, licht=True, musik=True)
+    _wecker(hass, 11)
+    await _vor(hass, freezer, minutes=2)
+    alarme = _alarme(push)
+    assert len(alarme) == 20
+    assert alarme[0]["data"]["push"]["sound"]["critical"] == 1
+    assert alarme[0]["data"]["url"].startswith("/hearth/stopp/")
+
+
+async def test_kein_alarm_wenn_musik_selbst_gestoppt(
+    hass, freezer, dienste, einrichten, push
+):
+    async def _warten(sekunden):
+        if sekunden == 15:  # nach der ersten Stufe drückt jemand Pause
+            if len(dienste["media_player.volume_set"]) == 3:
+                hass.states.async_set("media_player.box", "paused")
+
+    with patch("custom_components.hearth.lichtwecker.warten", _warten):
+        await einrichten("lichtwecker", KONFIG, musik=True)
+        _wecker(hass, 11)
+        await _vor(hass, freezer, minutes=2)
+    assert len(dienste["media_player.volume_set"]) == 3
+    assert not _alarme(push)
+
+
+async def test_stopp_beendet_alarm(hass, dienste, einrichten, push):
+    hass.states.async_set("media_player.box", "idle")
+    halt = asyncio.Event()
+
+    async def _warten(sekunden):
+        if _alarme(push):
+            await halt.wait()
+
+    with patch("custom_components.hearth.lichtwecker.warten", _warten):
+        modul = await einrichten("lichtwecker", KONFIG, musik=True)
+        modul._ablauf_starten(test=False)
+        while not _alarme(push):
+            await asyncio.sleep(0)
+        alarm, lauf = modul._klingeln, modul._lauf
+        await modul.druecken("stopp")
+        await asyncio.wait([lauf])
+        await hass.async_block_till_done()
+    assert alarm.cancelled() and modul.werte["laeuft"] is False
 
 
 @pytest.mark.parametrize(
@@ -210,7 +282,7 @@ async def test_warnung_nur_an_gewaehlten_tagen(hass, freezer, dienste, einrichte
 async def test_einstellungen_ueberleben_neustart(hass, dienste, einrichten):
     modul = await einrichten("lichtwecker", KONFIG)
     ids = {s.entity_id for s in hass.states.async_all() if "lichtwecker" in s.entity_id}
-    assert len(ids) == 15
+    assert len(ids) == 17
     await hass.services.async_call(
         "number", "set_value",
         {"entity_id": "number.test_lichtwecker_vorlauf", "value": 25}, blocking=True,
@@ -246,6 +318,59 @@ async def test_stopp_beendet_musik_und_stellt_lautstaerke_her(hass, dienste, ein
     await hass.async_block_till_done()
     assert dienste["media_player.media_pause"]
     assert dienste["media_player.volume_set"][-1].data["volume_level"] == 0.2
+
+
+@pytest.fixture
+async def musik_laeuft(hass, dienste, einrichten, push):
+    """Ein Ablauf, der bei der ersten Musikstufe wartet; Schlummern danach beim Licht."""
+    dauern = []
+
+    async def _warten(sekunden):
+        dauern.append(sekunden)
+        if sekunden == 15 or sekunden > 60:
+            await asyncio.Event().wait()
+
+    with patch("custom_components.hearth.lichtwecker.warten", _warten):
+        modul = await einrichten(
+            "lichtwecker", KONFIG, licht=True, musik=True, lautstaerke=13, vorlauf=5
+        )
+        modul._ablauf_starten(test=False, weckzeit=dt_util.now())
+        while modul.phase != "musik":
+            await asyncio.sleep(0)
+        yield modul, dauern
+        await modul.druecken("stopp")
+        await hass.async_block_till_done()
+
+
+async def test_musik_weiterlaufen_lassen(hass, dienste, musik_laeuft, push):
+    """Der Ablauf endet, die Musik spielt in der Ziellautstärke weiter."""
+    modul, _ = musik_laeuft
+    await modul.druecken("weiter")
+    await asyncio.wait([modul._lauf], timeout=2)
+    assert modul.werte["laeuft"] is False and modul.phase is None
+    assert not dienste["media_player.media_pause"]
+    assert dienste["media_player.volume_set"][-1].data["volume_level"] == 0.13
+    assert push[-1].data["message"] == "clear_notification"
+
+
+async def test_schlummern(hass, dienste, musik_laeuft, push):
+    """Musik aus, dunkel, in zehn Minuten wieder; auch bei kürzerem Vorlauf."""
+    modul, dauern = musik_laeuft
+    vorher = len(push)
+    await modul.druecken("schlummern")
+    while len(push) == vorher:
+        await asyncio.sleep(0)
+    assert dienste["media_player.media_pause"]
+    assert dienste["media_player.volume_set"][-1].data["volume_level"] == 0.2
+    assert dienste["light.turn_off"][-1].data["entity_id"] == ["light.bett"]
+    assert push[-1].data["message"].startswith("Weckt um 21:39.")  # kein clear dazwischen
+    assert modul.phase == "vorher" and modul.werte["laeuft"]
+    while dauern[-1] < 60:
+        await asyncio.sleep(0)
+    assert dauern[-1] == pytest.approx(600, abs=3)
+    await modul.druecken("schlummern")  # zählt nur, wenn es klingelt
+    await modul.druecken("weiter")
+    assert modul.werte["laeuft"]
 
 
 def _eigener(zeit, *tage, an=True):

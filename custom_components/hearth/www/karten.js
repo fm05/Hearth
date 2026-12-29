@@ -1775,6 +1775,122 @@ class HearthRaumklima extends HearthKarte {
   }
 }
 
+// Frage nach dem Antippen der Live-Aktivität
+
+const FRAGE_STIL = `
+  dialog.karte { box-sizing: border-box; width: min(400px, calc(100vw - 32px)); padding: 24px; border: 0; border-radius: 28px;
+    background: var(--card-background-color, #222); }
+  dialog::backdrop { background: #000a; }
+  h2 { margin: 0 0 6px; font-size: 24px; line-height: 1.2; font-weight: 600; outline: none; }
+  p { margin: 0; }
+  .wahl { display: grid; gap: 10px; margin-top: 22px; }
+  .wahl button { min-height: 56px; font-size: 17px; font-weight: 600; }
+  .wahl .zu { background: none; font-weight: 400; color: var(--secondary-text-color); }
+`;
+
+/** Titel, Erklärung und Knöpfe je Phase; der erste Knopf ist der wichtigste. */
+const FRAGEN = {
+  vorher: [
+    "Wecker abbrechen?",
+    "Er hat noch nicht geklingelt. Brichst du ab, bleibt es still und die Wecklampen gehen aus.",
+    [["button.stopp", "Wecker abbrechen"]],
+    "Nein, wecken lassen",
+  ],
+  musik: [
+    "Wecker ausschalten?",
+    "",
+    [
+      ["button.stopp", "Ausschalten"],
+      ["button.weiter", "Musik weiterlaufen lassen"],
+      ["button.schlummern", "10 Minuten schlummern"],
+    ],
+    "Nichts ändern",
+  ],
+  klingelt: [
+    "Wecker ausschalten?",
+    "",
+    [["button.stopp", "Ausschalten"], ["button.schlummern", "10 Minuten schlummern"]],
+    "Nichts ändern",
+  ],
+  aus: ["Der Wecker läuft nicht mehr", "", [], "Schließen"],
+};
+
+const pause = (ms) => new Promise((fertig) => setTimeout(fertig, ms));
+let frage_offen;
+
+/** Steht ?hearth-wecker=… in der Adresse, fragen, was mit dem laufenden Wecker passieren soll. */
+async function weckerfrage() {
+  const adresse = new URL(location.href);
+  const neu = adresse.searchParams.get("hearth-wecker");
+  if (neu) {
+    // Beim Start leitet das Frontend manchmal weiter oder lädt neu, die Frage muss das überstehen
+    sessionStorage.setItem("hearth-wecker", neu);
+    adresse.searchParams.delete("hearth-wecker");
+    history.replaceState(history.state, "", adresse);
+  } else if (frage_offen?.isConnected) return;
+  const id = sessionStorage.getItem("hearth-wecker");
+  if (!id) return;
+  frage_offen?.remove();
+
+  const inhalt = h("div");
+  const dialog = h("dialog", { className: "karte wecker", "aria-labelledby": "titel" }, inhalt);
+  const huelle = (frage_offen = h("div"));
+  huelle.attachShadow({ mode: "open" }).append(h("style", { textContent: STIL + FRAGE_STIL }), dialog);
+  const beenden = () => {
+    sessionStorage.removeItem("hearth-wecker");
+    huelle.remove();
+  };
+  dialog.addEventListener("close", beenden);
+  document.body.append(huelle);
+
+  const hass = () => document.querySelector("home-assistant")?.hass;
+  const zeigen = (modul) => {
+    const [titel, text, knoepfe, zu] = FRAGEN[modul?.phase ?? "aus"];
+    const fehler = h("p", { className: "meldung fehler", role: "alert" });
+    const druecken = async (key, knopf) => {
+      knopf.disabled = true;
+      try {
+        await hass().callService("button", "press", { entity_id: modul.entitaeten[key] }, undefined, false);
+        dialog.close();
+      } catch {
+        knopf.disabled = false;
+        fehler.textContent = "Das hat nicht geklappt. Bitte noch einmal tippen.";
+      }
+    };
+    inhalt.replaceChildren(
+      h("h2", { id: "titel", tabIndex: -1, autofocus: true }, titel),
+      h("p", { className: "leise" }, text),
+      h(
+        "div",
+        { className: "wahl" },
+        ...knoepfe.map(([key, name], i) =>
+          h("button", { className: i ? "" : "haupt", onclick: (e) => druecken(key, e.currentTarget) }, name),
+        ),
+        h("button", { className: "zu", onclick: () => dialog.close() }, zu),
+      ),
+      fehler,
+    );
+  };
+
+  // Den Stand frisch holen: nach dem Öffnen der App sind hass.states oft noch alt
+  let phase;
+  for (let versuch = 0; huelle.isConnected && (dialog.open || versuch < 60); versuch++) {
+    try {
+      const modul = (await hass().callWS({ type: "hearth/module" })).find((m) => m.id === id);
+      if (!huelle.isConnected) return;
+      if (phase !== (phase = modul?.phase ?? null)) zeigen(modul); // läuft weiter, während man überlegt
+      if (!dialog.open) dialog.showModal();
+    } catch {
+      // Verbindung noch nicht da: gleich noch einmal
+    }
+    await pause(dialog.open ? 2000 : 500);
+  }
+  if (huelle.isConnected) beenden();
+}
+
+window.addEventListener("location-changed", weckerfrage);
+weckerfrage();
+
 for (const [typ, klasse, name, text] of [
   ["hearth-lichtwecker", HearthLichtwecker, "Hearth Lichtwecker", "Nächster Wecker, Licht, Musik und Warnung"],
   ["hearth-raumklima", HearthRaumklima, "Hearth Raumklima", "Luft im Raum mit Verlauf, Lüftungsrat und Ansage"],
