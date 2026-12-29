@@ -3,6 +3,7 @@
 import asyncio
 from datetime import date, datetime, time, timedelta
 from functools import partial
+import logging
 import secrets
 from typing import Any
 
@@ -23,6 +24,7 @@ from homeassistant.components.time import TimeEntityDescription
 from homeassistant.const import (
     STATE_IDLE,
     STATE_OFF,
+    STATE_ON,
     STATE_PAUSED,
     STATE_PLAYING,
     STATE_UNAVAILABLE,
@@ -40,6 +42,9 @@ from .modul import TEST_KNOPF, TEST_SENSOR, Modul, warten
 WOCHENTAGE = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 STUFEN = 12
 BEENDET = (STATE_PAUSED, STATE_IDLE, STATE_OFF)
+SCHLUMMERN = timedelta(minutes=10)
+NOTFALL_ANZAHL = 20  # alle 15 s, also 5 Minuten
+_LOGGER = logging.getLogger(__name__)
 
 
 def _zeitpunkt(wert: Any) -> datetime | None:
@@ -88,7 +93,7 @@ def _erste(zeiten: list[tuple[date, str]], ab: datetime) -> datetime | None:
 
 
 class StoppAnsicht(HomeAssistantView):
-    """Ziel beim Antippen der Live-Aktivität: ausschalten und zum Dashboard.
+    """Ziel beim Antippen des Notfall-Alarms: ausschalten und zum Dashboard.
 
     Die App kann beim Antippen nur eine Seite öffnen, daher ein Link statt einer Aktion.
     Der Schlüssel gilt nur für einen Ablauf und ersetzt die Anmeldung.
@@ -183,12 +188,20 @@ class Lichtwecker(Modul):
     BUTTON = (
         TEST_KNOPF,
         ButtonEntityDescription(key="stopp", name="Stopp", icon="mdi:stop"),
+        ButtonEntityDescription(
+            key="weiter", name="Musik weiterlaufen lassen", icon="mdi:music"
+        ),
+        ButtonEntityDescription(key="schlummern", name="Schlummern", icon="mdi:alarm-snooze"),
     )
 
     _lauf: asyncio.Task[None] | None = None
     _fremd: datetime | None = None
     _sonnenaufgang = False
+    _klingeln: asyncio.Task[None] | None = None
+    _weiter = False
+    _soll: float | None = None  # Lautstärke, falls die Musik jetzt weiterlaufen soll
     schluessel: str | None = None
+    phase: str | None = None  # "vorher", "klingelt" oder "musik", solange ein Ablauf läuft
 
     async def starten(self) -> None:
         """Wecker beobachten und Start planen."""
@@ -281,9 +294,18 @@ class Lichtwecker(Modul):
             self._ablauf_starten(test=False, weckzeit=weckzeit)
 
     async def druecken(self, key: str) -> None:
-        """Testlauf oder Stopp."""
+        """Testlauf, Stopp, Schlummern oder nur die Musik behalten."""
         if key == "test":
             self._ablauf_starten(test=True)
+        elif key == "schlummern":
+            if self.phase in ("klingelt", "musik"):
+                self._ablauf_starten(test=False, weckzeit=dt_util.now() + SCHLUMMERN)
+                if self.einst["licht"] and (dazu := self.konfig.get("weckzeit_lichter")):
+                    await self.dienst("light", "turn_off", dazu)
+        elif key == "weiter":
+            if self.phase == "musik":
+                self._weiter = True
+                self._lauf.cancel()
         elif self._lauf:
             self._lauf.cancel()
             if self._sonnenaufgang:  # sonst dimmen die Lampen weiter hoch
@@ -327,53 +349,102 @@ class Lichtwecker(Modul):
 
     async def _ablauf(self, test: bool, weckzeit: datetime | None = None) -> None:
         self.schluessel = secrets.token_urlsafe(16)
+        self._klingeln = None
+        self._weiter = False
+        self.phase = "vorher"
         try:
-            await self._wecken(test, weckzeit)
+            try:
+                await self._wecken(test, weckzeit)
+            except Exception:  # noqa: BLE001 - auch dann muss jemand wach werden
+                _LOGGER.exception("Lichtwecker abgebrochen")
+                self.problem("Lichtwecker abgebrochen")
+                self._notfall(test)
+            if self._klingeln:  # klingelt weiter, bis jemand stoppt
+                await self._klingeln
         finally:
+            if self._klingeln:
+                self._klingeln.cancel()
             self._sonnenaufgang = False
-            self.schluessel = None
-            await self.push("", "clear_notification", "ablauf")
+            self.schluessel = self.phase = None
+            # Beim Schlummern übernimmt der nächste Ablauf die Live-Aktivität
+            if self._lauf in (None, asyncio.current_task()):
+                await self.push("", "clear_notification", "ablauf")
 
     async def _live(self, text: str, kurz: str, icon: str, rest: float | None) -> None:
-        """Live-Aktivität starten oder ändern; Handys ohne sie zeigen eine Nachricht."""
-        stopp = f"/hearth/stopp/{self.schluessel}"
+        """Live-Aktivität starten oder ändern; Handys ohne sie zeigen eine Nachricht.
+
+        Antippen öffnet das Dashboard, dort fragt karten.js, was passieren soll.
+        """
+        frage = str(
+            URL(self.konfig.get("link") or "/").update_query(
+                {"hearth-wecker": self.subentry.subentry_id}
+            )
+        )
         daten: dict[str, Any] = {
             "live_update": True,
             "critical_text": kurz,
             "notification_icon": icon,
             "notification_icon_color": "#FF9800",
             "color": "#FF9800",
-            "url": stopp,
-            "clickAction": stopp,
+            "url": frage,
+            "clickAction": frage,
             "push": {"interruption-level": "active", "sound": "none"},
         }
         if rest is not None:
             daten |= {"chronometer": True, "when": int(dt_util.utcnow().timestamp() + rest)}
-        await self.push(
-            "Lichtwecker", f"{text} Antippen zum Ausschalten.", "ablauf", **daten
-        )
+        await self.push("Lichtwecker", f"{text} Antippen für Optionen.", "ablauf", **daten)
+
+    @callback
+    def _notfall(self, test: bool) -> None:
+        """Lauten Alarm aufs Handy starten; im Testlauf genügt das Testergebnis."""
+        if not test and not self._klingeln:
+            self._klingeln = self.aufgabe(self._alarm(), "Notfall-Wecker")
+
+    async def _alarm(self) -> None:
+        stopp = f"/hearth/stopp/{self.schluessel}"
+        for _ in range(NOTFALL_ANZAHL):
+            await self.push(
+                "Aufstehen! ⏰",
+                "Beim Lichtwecker ist etwas schiefgegangen. Antippen zum Ausschalten.",
+                "notfall",
+                url=stopp,
+                clickAction=stopp,
+                # iPhone: klingelt auch bei lautlos und Fokus
+                push={
+                    "interruption-level": "critical",
+                    "sound": {"name": "default", "critical": 1, "volume": 1.0},
+                },
+                # Android: über den Wecker-Kanal, sofort
+                channel="alarm_stream",
+                ttl=0,
+                priority="high",
+            )
+            await warten(15)
 
     async def _wecken(self, test: bool, weckzeit: datetime | None) -> None:
         uhr = self.hass.loop.time
         dauer = 60 if test else self.einst["vorlauf"] * 60
-        if weckzeit:  # kurzfristig gestellt: weniger Zeit zum Hellwerden
-            dauer = min(dauer, max((weckzeit - dt_util.now()).total_seconds(), 0))
+        if weckzeit:  # kurzfristig gestellt oder Schlummern: nicht der ganze Vorlauf
+            dauer = max((weckzeit - dt_util.now()).total_seconds(), 0)
         ende = uhr() + dauer
         aufgang = self.konfig.get("aufgang", [])
         glimmen = self.konfig.get("glimmen", [])
+        hell = lichtfehler = False
         if self.einst["licht"]:
             self._sonnenaufgang = True
             if aufgang:
-                await self.dienst(
+                lichtfehler |= not await self.dienst(
                     "light", "turn_on", aufgang, brightness_pct=1, color_temp_kelvin=2200
                 )
             if glimmen:
-                await self.dienst(
+                lichtfehler |= not await self.dienst(
                     "light", "turn_on", glimmen, brightness_pct=30, hs_color=[30, 100]
                 )
             await warten(2)
+            # gingen sie nie an, heißt "aus" zur Weckzeit nicht "schon wach"
+            hell = any(self.ist(licht, STATE_ON) for licht in aufgang)
             if aufgang:
-                await self.dienst(
+                lichtfehler |= not await self.dienst(
                     "light", "turn_on", aufgang,
                     brightness_pct=self.einst["helligkeit"],
                     color_temp_kelvin=3000,
@@ -386,19 +457,30 @@ class Lichtwecker(Modul):
         )
         await warten(ende - uhr())
         self._sonnenaufgang = False
+        self.phase = "klingelt"
         if self.einst["licht"]:
             if aufgang and all(self.ist(licht, STATE_OFF) for licht in aufgang):
                 self.problem("Lichter sind aus")
-                return  # schon wach: Lichter wurden von Hand ausgeschaltet
-            if dazu := self.konfig.get("weckzeit_lichter"):
-                await self.dienst("light", "turn_on", dazu)
+                if hell:
+                    return  # schon wach: Lichter wurden von Hand ausgeschaltet
+                lichtfehler = True
+            dazu = self.konfig.get("weckzeit_lichter", [])
+            if dazu:
+                lichtfehler |= not await self.dienst("light", "turn_on", dazu)
             if glimmen:
                 await self.dienst("light", "turn_off", glimmen)
+            for licht in (*aufgang, *glimmen, *dazu):
+                state = self.hass.states.get(licht)
+                if state and state.state == STATE_UNAVAILABLE:
+                    self.problem(f"{state.name} nicht erreichbar")
+                    lichtfehler = True
+            if lichtfehler:
+                self._notfall(test)
         if self.einst["musik"] and self.konfig.get("player"):
             await self._musik(test)
 
-    async def _lautstaerke(self, wert: float) -> None:
-        await self.dienst(
+    async def _lautstaerke(self, wert: float) -> bool:
+        return await self.dienst(
             "media_player", "volume_set", self.konfig["player"], volume_level=round(wert, 2)
         )
 
@@ -411,7 +493,13 @@ class Lichtwecker(Modul):
         vorher = self._pegel(0.05)
         try:
             await self._abspielen(test, vorher)
-        except asyncio.CancelledError:  # Stopp
+            self.phase = "klingelt"  # falls der Notfall-Alarm noch läuft
+        except asyncio.CancelledError:
+            if self._weiter:  # nicht auf halber Lautstärke stehen lassen
+                if self._soll is not None:
+                    await self._lautstaerke(self._soll)
+                raise
+            # Stopp oder Schlummern
             await self.dienst("media_player", "media_pause", self.konfig["player"])
             await self._lautstaerke(vorher)
             raise
@@ -429,13 +517,15 @@ class Lichtwecker(Modul):
             "media_player", "select_source", player, source=quelle
         ):
             self.problem("Musikquelle lässt sich nicht starten")
+            self._notfall(test)
             await self._lautstaerke(vorher)
             return
         await warten(2)
         await self.dienst("media_player", "shuffle_set", player, shuffle=True)
         await self.dienst("media_player", "media_next_track", player)
         await warten(2)
-        await self._lautstaerke(start)
+        if not await self._lautstaerke(start):  # sonst liefe die Musik stumm
+            self._notfall(test)
         minuten = self.einst["musik_dauer"]
         rest = STUFEN * schritt + 36 if test else minuten * 60 + 30
         bis = dt_util.now() + timedelta(seconds=rest)
@@ -443,13 +533,21 @@ class Lichtwecker(Modul):
             f"Musik läuft bis {bis:%H:%M}." if minuten else "Musik läuft.",
             "Musik", "mdi:music", rest if minuten else None,
         )
+        self._soll = ziel
+        self.phase = "musik"
         for i in range(1, STUFEN + 1):
             await warten(schritt)
             if not self.ist(player, STATE_PLAYING):
                 self.problem("Musik spielt nicht")
+                state = self.hass.states.get(player)
+                # lief sie schon und ist jetzt pausiert, hat jemand selbst gestoppt
+                if i == 1 or state is None or state.state == STATE_UNAVAILABLE:
+                    self._notfall(test)
                 return
-            await self._lautstaerke(start + (ziel - start) * i / STUFEN)
+            if not await self._lautstaerke(start + (ziel - start) * i / STUFEN):
+                self._notfall(test)
 
+        self._soll = None  # ab jetzt gilt, was am Lautsprecher eingestellt ist
         if test:
             offen = 30
         else:  # endlos: 8 Stunden, länger lebt eine Live-Aktivität nicht
@@ -461,7 +559,7 @@ class Lichtwecker(Modul):
             return
         if not self.ist(player, STATE_PLAYING):
             return
-        laut = self._pegel(0.1)
+        self._soll = laut = self._pegel(0.1)
         for i in range(1, 7):
             await warten(1 if test else 5)
             if not self.ist(player, STATE_PLAYING):

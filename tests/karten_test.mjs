@@ -3,7 +3,8 @@ import assert from "node:assert";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-const umgebung = { HTMLElement: class {}, customElements: { get: () => true }, window: {} };
+const umgebung = { HTMLElement: class {}, customElements: { get: () => true }, window: { addEventListener() {} },
+  URL, location: { href: "http://ha/x" }, sessionStorage: { getItem: () => null } };
 vm.runInNewContext(readFileSync(new URL("../custom_components/hearth/www/karten.js", import.meta.url), "utf8"), umgebung);
 const { zuletzt_gelueftet, co2_trend, absolute_feuchte, wochenplan } = umgebung;
 const reihe = (...werte) => werte.map((w, i) => [i * 300000, w]);

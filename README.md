@@ -6,9 +6,9 @@ Eine Home-Assistant-Integration für mehr Komfort im Alltag. Du richtest sie pro
 
 ### Lichtwecker
 
-Vor dem Wecker wird das Licht langsam heller, zur Weckzeit startet Musik und wird nach und nach lauter. Das passiert nur, wenn du zu Hause bist. Machst du die Lichter vorher aus, bleibt auch die Musik still. Wenn du willst, bekommst du abends eine Nachricht, falls für morgen früh kein Wecker gestellt ist.
+Vor dem Wecker wird das Licht langsam heller, zur Weckzeit startet Musik und wird nach und nach lauter. Das passiert nur, wenn du zu Hause bist. Machst du die Lichter vorher aus, bleibt auch die Musik still. Geht beim Wecken etwas schief, etwa weil die Musik nicht startet oder eine Lampe nicht angeht, klingelt ein lauter Alarm auf dem Handy, auch bei lautlos (das iPhone braucht dafür die Erlaubnis für kritische Hinweise). Er wiederholt sich fünf Minuten lang, ein Tipp beendet ihn. Fällt Home Assistant selbst aus, kann er nicht kommen. Wenn du willst, bekommst du abends eine Nachricht, falls für morgen früh kein Wecker gestellt ist.
 
-Während des Weckens zeigt das Handy an, wie lange Licht und Musik noch laufen, auf dem iPhone als Live-Aktivität. Ein Tipp darauf schaltet aus: beim Sonnenaufgang den Wecker und die Lampen, danach die Musik.
+Während des Weckens zeigt das Handy an, wie lange Licht und Musik noch laufen, auf dem iPhone als Live-Aktivität. Ein Tipp darauf öffnet Home Assistant mit einer Frage: Vor der Weckzeit kannst du den Wecker abbrechen, danach ausschalten, nur die Musik weiterlaufen lassen (sie geht dann nicht mehr von selbst aus) oder zehn Minuten schlummern. Beim Schlummern wird es wieder dunkel und langsam hell.
 
 Eigene Wecker legst du direkt in der Lichtwecker-Karte an, einmalig oder für bestimmte Wochentage. Für Schichtdienst trägst du deine Schichten mit Weckzeit ein und eine Folge von Tagen, die sich ab einem Datum wiederholt. An Tagen, die der Schichtplan abdeckt, kommt keine Warnung.
 
